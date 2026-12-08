@@ -87,6 +87,7 @@ function toast(m){ const t=$("#toast"); t.textContent=m; t.style.display="block"
 const toEmail = u => { u=(u||"").trim().toLowerCase(); return u.includes("@") ? u : `${u}@${EMAIL_DOMAIN}`; };
 const userLabel = id => { const p = S.profiles.find(x=>x.id===id); return p ? (p.full_name||p.email) : ""; };
 const custOf = id => S.customers.find(c=>c.id===id);
+const isStockCust = id => /^t[ồo]n kho$/i.test((custOf(id)?.code||"").trim());
 
 // Giá vốn 1 đơn vị (VN hoặc China có vc hoặc China chưa vc)
 const unitCost = l => n0(l.cost_vn) || n0(l.cost_cn_ship) || n0(l.cost_cn_noship);
@@ -398,7 +399,7 @@ function editCustomer(id){
 // ===== Doanh thu =====
 function renderRevenue(){
   const f=S.filters; f.rmonth ??= thisMonth(); f.ryear ??= today().slice(0,4);
-  const mine = S.lines.filter(l => (!f.rsale || l.sale_id===f.rsale) && l.customer_status!=="Hủy PO");
+  const mine = S.lines.filter(l => (!f.rsale || l.sale_id===f.rsale) && l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id));
   const sales = viewAll() ? S.profiles.filter(p=>mine.some(l=>l.sale_id===p.id)) : [S.profile];
   // Doanh thu ngày (theo ngày nhận đơn)
   const inMonth = mine.filter(l=>ym(l.order_date)===f.rmonth);
@@ -539,10 +540,21 @@ function renderAdmin(){
       <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
       <td><button class="b" data-pw="${p.id}">Đổi mật khẩu</button></td></tr>`).join("")}</tbody></table></div>
   </div>
+  <div class="card"><h3 style="margin-top:0">Nhập dữ liệu cũ từ file Google Sheet</h3>
+    <p class="muted">Trong Google Sheet của sale: Tệp › Tải xuống › Microsoft Excel (.xlsx). Sau đó chọn sale và chọn file ở đây. Phần mềm đọc tab <b>Thông tin khách</b> và tab <b>TỔNG HỢP</b>. Nhập lại cùng một sale sẽ thay thế dữ liệu đã nhập lần trước (dòng sale tự thêm trên web không bị ảnh hưởng).</p>
+    <div class="bar">
+      <label>Sale<select id="im_sale"><option value="">-- chọn sale --</option>${S.profiles.filter(p=>p.role==="sale").map(p=>`<option value="${p.id}">${esc(p.full_name)}</option>`).join("")}</select></label>
+      <label>File .xlsx<input type="file" id="im_file" accept=".xlsx,.xls"></label>
+      <label>Bỏ dòng của khách (cách nhau dấu phẩy, không bắt buộc)<input id="im_skip" placeholder="vd: KhachA, KhachB" style="min-width:260px"></label>
+      <button class="b p" id="im_go">Đọc file</button>
+    </div>
+    <div id="im_out" class="muted"></div>
+  </div>
   <div class="card"><h3 style="margin-top:0">Sao lưu</h3>
     <p class="muted">Tải toàn bộ dữ liệu (khách hàng và đơn hàng của tất cả sale) ra Excel. Nên làm mỗi tuần.</p>
     <button class="b p" onclick="backupAll()">Tải toàn bộ dữ liệu</button>
   </div>`;
+  $("#im_go").onclick = importPrepare;
   $("#u_add").onclick = async () => {
     const body = { action:"create", full_name:$("#u_name").value, username:$("#u_user").value, password:$("#u_pw").value, role:$("#u_role").value };
     const { data, error } = await sb.functions.invoke("admin-users",{ body });
@@ -559,6 +571,117 @@ function renderAdmin(){
     toast(error||data?.error ? (data?.error||error.message) : "Đã đổi mật khẩu");
   });
 }
+
+// ===== Nhập dữ liệu cũ =====
+const clean = v => (v===undefined||v===null) ? "" : String(v).replace(/\s+/g," ").trim();
+function toNum(v){
+  if (v===undefined||v===null||v==="") return null;
+  if (typeof v==="number") return isFinite(v)?v:null;
+  let t=String(v).replace(/\s|đ|₫/g,"");
+  if (!t || t==="-") return null;
+  if (/^-?[\d.]+,\d+$/.test(t)) t=t.replace(/\./g,"").replace(",",".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,"");
+  else t=t.replace(/,/g,"");
+  const n=Number(t); return isFinite(n)?n:null;
+}
+function toDate(v, refYear){
+  if (v===undefined||v===null||v==="") return null;
+  if (v instanceof Date && !isNaN(v)) { const d=new Date(v.getTime()-v.getTimezoneOffset()*60000); return d.toISOString().slice(0,10); }
+  if (typeof v==="number" && v>20000 && v<80000) { const d=new Date(Math.round((v-25569)*86400000)); return d.toISOString().slice(0,10); }
+  const m=String(v).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?$/);
+  if (!m) return null;
+  let y = m[3] ? (m[3].length===2 ? 2000+Number(m[3]) : Number(m[3])) : (refYear||new Date().getFullYear());
+  const dd=String(m[1]).padStart(2,"0"), mm=String(m[2]).padStart(2,"0");
+  if (+mm<1||+mm>12||+dd<1||+dd>31) return null;
+  return `${y}-${mm}-${dd}`;
+}
+const findSheet = (wb, re) => wb.SheetNames.find(n => re.test(n.normalize("NFC").trim()));
+let IMPORT = null;
+async function importPrepare(){
+  const out=$("#im_out"), saleId=$("#im_sale").value, file=$("#im_file").files[0];
+  if (!saleId || !file) { out.textContent="Chọn sale và file trước."; return; }
+  out.textContent="Đang đọc file...";
+  const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true });
+  const thName = findSheet(wb, /^t[ổo]ng h[ợo]p$/i), ckName = findSheet(wb, /^th[ôo]ng tin kh[áa]ch/i);
+  if (!thName) { out.textContent="Không thấy tab TỔNG HỢP trong file."; return; }
+  const skip = $("#im_skip").value.split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  // Khách hàng
+  const custs = new Map();
+  if (ckName) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[ckName], { header:1, raw:true, defval:"" });
+    rows.slice(4).forEach(r => {
+      const code = clean(r[1]); if (!code || /^\d+$/.test(code) && !clean(r[2])) return;
+      const yes = v => v===true || String(v).toUpperCase()==="TRUE";
+      const pricing = yes(r[6]) ? "chiet_khau" : yes(r[8]) ? "gui_gia" : toNum(r[9]) ? "nhan_gia" : "khong";
+      const deliv = [yes(r[11])&&"CPN", yes(r[12])&&"CPN thu cod, ship", yes(r[13])&&"Giao trực tiếp"].filter(Boolean).join(", ");
+      custs.set(code.toLowerCase(), { code, name:clean(r[2])||null, address:clean(r[3])||null, contact:clean(r[4])||null, phone:clean(r[5])||null,
+        pricing_type:pricing, pricing_percent: pricing==="nhan_gia" ? toNum(r[9]) : null, payment_terms:clean(r[10])||null, delivery_method:deliv||null, note:clean(r[14])||null });
+    });
+  }
+  // Dòng hàng
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[thName], { header:1, raw:true, defval:"" });
+  const lines=[], problems=[];
+  let lastYear = new Date().getFullYear();
+  rows.slice(4).forEach((r, i) => {
+    const custCode = clean(r[2]), item = clean(r[3]);
+    if (!custCode && !item) return;
+    if (skip.includes(custCode.toLowerCase())) return;
+    const od = toDate(r[0], lastYear);
+    if (!od || !item || !custCode) { problems.push(`Dòng ${i+5}: thiếu ngày, khách hoặc tên hàng`); return; }
+    lastYear = +od.slice(0,4);
+    const y = lastYear;
+    if (!custs.has(custCode.toLowerCase())) custs.set(custCode.toLowerCase(), { code:custCode, pricing_type:"khong" });
+    const st = clean(r[16]);
+    const qty = toNum(r[9]) ?? 0, price = toNum(r[10]) ?? (qty ? (toNum(r[11])||0)/qty : 0);
+    lines.push({
+      _cust: custCode.toLowerCase(), order_date: od, item_name: item, invoice_name: clean(r[4])||null,
+      cost_vn: toNum(r[5]), cost_cn_ship: toNum(r[6]), cost_cn_noship: toNum(r[7]), unit: clean(r[8])||null, qty, price,
+      delivery_planned: toDate(r[12], y), delivery_actual: toDate(r[13], y), shipping_method: clean(r[15])||null,
+      customer_status: CUST_STATUS.includes(st) ? st : null, payment_method: clean(r[17])||null, po_number: clean(r[18])||null,
+      invoice_entity: ENTITIES.find(e=>e.toLowerCase()===clean(r[19]).toLowerCase()) || null, invoice_status: clean(r[20])||null, invoice_date: toDate(r[21], y),
+      supplier_name: clean(r[23])||null, supplier_eta: toDate(r[24], y), supplier_received: toDate(r[25], y), supplier_status: clean(r[27])||null,
+      supplier_payment_method: clean(r[28])||null, input_invoice: clean(r[29])||null,
+      cost_ship_cn: toNum(r[30]), cost_ship_vn: toNum(r[31]), cost_customs: toNum(r[32]), cost_input: toNum(r[33]),
+      pct_internal: toNum(r[34]), pct_customer: toNum(r[35]), send_price: toNum(r[36]),
+      note: [clean(r[37]), st && !CUST_STATUS.includes(st) ? "TT khách: "+st : "", clean(r[19]) && !ENTITIES.some(e=>e.toLowerCase()===clean(r[19]).toLowerCase()) ? "Bên xuất: "+clean(r[19]) : ""].filter(Boolean).join(" · ") || null,
+      paid: st==="Đã thanh toán", source: `import:${thName}:${i+5}`
+    });
+  });
+  IMPORT = { saleId, custs:[...custs.values()], lines, file:file.name };
+  const amount = lines.reduce((a,l)=>a+l.qty*l.price,0);
+  const from = lines.reduce((a,l)=>!a||l.order_date<a?l.order_date:a,""), to = lines.reduce((a,l)=>l.order_date>a?l.order_date:a,"");
+  out.innerHTML = `<p>Đọc được <b>${IMPORT.custs.length}</b> khách và <b>${lines.length}</b> dòng hàng (từ ${fmtD(from)} đến ${fmtD(to)}), tổng thành tiền <b>${num(amount)}</b>.</p>
+    ${problems.length?`<details><summary>${problems.length} dòng bị bỏ qua</summary><pre style="white-space:pre-wrap">${esc(problems.slice(0,200).join("\n"))}</pre></details>`:""}
+    <button class="b p" id="im_commit">Nhập vào phần mềm cho ${esc(userLabel(saleId))}</button>`;
+  $("#im_commit").onclick = importCommit;
+}
+async function importCommit(){
+  const out=$("#im_out"), { saleId, custs, lines } = IMPORT;
+  if (!confirm(`Nhập ${lines.length} dòng cho ${userLabel(saleId)}? Dữ liệu đã nhập từ file trước đó của sale này sẽ được thay thế.`)) return;
+  $("#im_commit").disabled = true;
+  try {
+    out.insertAdjacentHTML("beforeend", "<p>Đang xóa dữ liệu nhập lần trước...</p>");
+    { const { error } = await sb.from("order_lines").delete().eq("sale_id", saleId).like("source","import:%"); if (error) throw error; }
+    out.insertAdjacentHTML("beforeend", "<p>Đang lưu khách hàng...</p>");
+    const { data:existing, error:e1 } = await sb.from("customers").select("id,code").eq("sale_id", saleId); if (e1) throw e1;
+    const idByCode = new Map(existing.map(c=>[c.code.toLowerCase(), c.id]));
+    const newCusts = custs.filter(c=>!idByCode.has(c.code.toLowerCase())).map(c=>({...c, sale_id:saleId}));
+    for (let i=0;i<newCusts.length;i+=200) {
+      const { data, error } = await sb.from("customers").insert(newCusts.slice(i,i+200)).select("id,code"); if (error) throw error;
+      data.forEach(c=>idByCode.set(c.code.toLowerCase(), c.id));
+    }
+    const rows = lines.map(({_cust, ...l}) => ({...l, sale_id:saleId, customer_id:idByCode.get(_cust)}));
+    for (let i=0;i<rows.length;i+=400) {
+      const { error } = await sb.from("order_lines").insert(rows.slice(i,i+400)); if (error) throw error;
+      out.querySelector("p:last-child").textContent = `Đang lưu dòng hàng... ${Math.min(i+400,rows.length)}/${rows.length}`;
+    }
+    out.insertAdjacentHTML("beforeend", `<p style="color:var(--ok)"><b>Xong!</b> Đã nhập ${newCusts.length} khách mới và ${rows.length} dòng hàng.</p>`);
+    await loadAll();
+  } catch (e) {
+    out.insertAdjacentHTML("beforeend", `<p class="err">Lỗi: ${esc(e.message||e)}</p>`);
+  }
+}
+
 async function backupAll(){
   await loadAll();
   const cust = S.customers.map(c=>({"Mã KH":c.code,"Tên":c.name,"Sale":userLabel(c.sale_id),"Địa chỉ":c.address,"Người phụ trách":c.contact,"SĐT":c.phone,"Cách tính báo giá":PRICING[c.pricing_type],"%":c.pricing_percent,"Thanh toán":c.payment_terms,"Giao hàng":c.delivery_method,"Ghi chú":c.note}));
