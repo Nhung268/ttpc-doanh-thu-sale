@@ -84,7 +84,8 @@ const isAdmin = () => S.profile?.role === "admin";
 const viewAll = () => ["admin","sep"].includes(S.profile?.role);
 const canEdit = () => ["admin","sale"].includes(S.profile?.role);
 function toast(m){ const t=$("#toast"); t.textContent=m; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2600); }
-const toEmail = u => { u=(u||"").trim().toLowerCase(); return u.includes("@") ? u : `${u}@${EMAIL_DOMAIN}`; };
+const slugUser = u => (u||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/[^a-z0-9._-]/g,"");
+const toEmail = u => { u=(u||"").trim().toLowerCase(); return u.includes("@") ? u : `${slugUser(u)}@${EMAIL_DOMAIN}`; };
 const userLabel = id => { const p = S.profiles.find(x=>x.id===id); return p ? (p.full_name||p.email) : ""; };
 const custOf = id => S.customers.find(c=>c.id===id);
 const isStockCust = id => /^t[ồo]n kho$/i.test((custOf(id)?.code||"").trim());
@@ -95,6 +96,11 @@ const unitCost = l => n0(l.cost_vn) || n0(l.cost_cn_ship) || n0(l.cost_cn_noship
 const grossProfit = l => n0(l.amount) - unitCost(l)*n0(l.qty) - n0(l.cost_ship_cn) - n0(l.cost_ship_vn) - n0(l.cost_customs) - n0(l.cost_input) - n0(l.pct_internal) - n0(l.pct_customer) - n0(l.send_price);
 const isInvoiced = l => (l.invoice_status||"").toLowerCase().startsWith("đã xuất") || (!!l.invoice_date && !l.invoice_status);
 
+async function callAdmin(body){
+  const { data, error } = await sb.functions.invoke("admin-users",{ body });
+  if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch(_){} return { error:m }; }
+  return data?.error ? { error:data.error } : { data };
+}
 // ===== Khởi động =====
 async function boot(){
   const { data:{ session } } = await sb.auth.getSession();
@@ -148,8 +154,8 @@ async function renderLogin(){
     $("#le").textContent=""; $("#lb").disabled=true;
     const u=$("#lu").value, pw=$("#lp").value;
     if (hasAdmin===false) {
-      const { data, error } = await sb.functions.invoke("admin-users",{ body:{action:"bootstrap", username:u, password:pw, full_name:$("#bn").value} });
-      if (error || data?.error) { $("#le").textContent = data?.error || error.message; $("#lb").disabled=false; return; }
+      const r = await callAdmin({action:"bootstrap", username:u, password:pw, full_name:$("#bn").value});
+      if (r.error) { $("#le").textContent = r.error; $("#lb").disabled=false; return; }
     }
     const { error } = await sb.auth.signInWithPassword({ email:toEmail(u), password:pw });
     if (error) { $("#le").textContent = "Sai tên đăng nhập hoặc mật khẩu"; $("#lb").disabled=false; return; }
@@ -529,7 +535,7 @@ function renderAdmin(){
   <div class="card"><h3 style="margin-top:0">Tài khoản</h3>
     <div class="bar">
       <label>Họ tên<input id="u_name"></label>
-      <label>Tên đăng nhập<input id="u_user" autocapitalize="none" placeholder="vd: phuong"></label>
+      <label>Tên đăng nhập (không dấu, không cách)<input id="u_user" autocapitalize="none" placeholder="vd: lephuong" oninput="this.nextElementSibling.textContent=this.value?'Sẽ là: '+slugUser(this.value):''"><span class="muted" style="font-size:12px"></span></label>
       <label>Mật khẩu<input id="u_pw" placeholder="tối thiểu 6 ký tự"></label>
       <label>Vai trò<select id="u_role">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k==="sale"?"selected":""}>${v}</option>`).join("")}</select></label>
       <button class="b p" id="u_add">Tạo tài khoản</button>
@@ -557,9 +563,9 @@ function renderAdmin(){
   $("#im_go").onclick = importPrepare;
   $("#u_add").onclick = async () => {
     const body = { action:"create", full_name:$("#u_name").value, username:$("#u_user").value, password:$("#u_pw").value, role:$("#u_role").value };
-    const { data, error } = await sb.functions.invoke("admin-users",{ body });
-    if (error || data?.error) return toast(data?.error || error.message);
-    toast("Đã tạo tài khoản"); await loadAll(); renderAdmin();
+    const r = await callAdmin(body);
+    if (r.error) return toast(r.error);
+    toast(`Đã tạo tài khoản. Tên đăng nhập: ${slugUser(body.username)}`); await loadAll(); renderAdmin();
   };
   const upd = async (id, patch) => { const { error } = await sb.from("profiles").update(patch).eq("id",id); if (error) toast(error.message); else { toast("Đã lưu"); await loadAll(); } };
   $("#main").querySelectorAll("[data-name]").forEach(i=>i.onchange=()=>upd(i.dataset.name,{full_name:i.value}));
@@ -567,8 +573,8 @@ function renderAdmin(){
   $("#main").querySelectorAll("[data-active]").forEach(i=>i.onchange=()=>upd(i.dataset.active,{active:i.checked}));
   $("#main").querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
     const pw = prompt("Mật khẩu mới (tối thiểu 6 ký tự):"); if (!pw) return;
-    const { data, error } = await sb.functions.invoke("admin-users",{ body:{action:"set_password", id:b.dataset.pw, password:pw} });
-    toast(error||data?.error ? (data?.error||error.message) : "Đã đổi mật khẩu");
+    const r = await callAdmin({action:"set_password", id:b.dataset.pw, password:pw});
+    toast(r.error || "Đã đổi mật khẩu");
   });
 }
 
