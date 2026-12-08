@@ -112,6 +112,7 @@ async function boot(){
     $("#app").innerHTML = `<div class="card login"><h2>Tài khoản chưa được kích hoạt</h2><p class="muted">Vui lòng liên hệ admin.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
     return;
   }
+  if (prof.role==="kho") { S.tab="kho"; const p = await sb.from("profiles").select("*"); S.profiles=p.data||[]; render(); return; }
   if (!["admin","sep","sale"].includes(prof.role)) {
     $("#app").innerHTML = `<div class="card login"><h2>Xin chào ${esc(prof.full_name)}</h2><p class="muted">Phần dành cho ${ROLES[prof.role]} đang được xây dựng.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
     return;
@@ -167,8 +168,10 @@ async function logout(){ await sb.auth.signOut(); location.reload(); }
 
 // ===== Khung =====
 function render(){
-  const tabs = [["orders","Đơn hàng"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
+  let tabs = [["orders","Đơn hàng"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
+  if (viewAll()) tabs.push(["kho","Kho / Sapo"]);
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
+  if (S.profile.role==="kho") tabs = [["kho","Hàng cần nhập Sapo"]];
   $("#app").innerHTML = `
   <header>
     <h1>TTVINA - BÁN HÀNG</h1>
@@ -177,7 +180,7 @@ function render(){
   </header>
   <main id="main"></main>
   <dialog id="dlg"></dialog>`;
-  ({orders:renderOrders, customers:renderCustomers, revenue:renderRevenue, ck:renderCK, admin:renderAdmin})[S.tab]();
+  ({orders:renderOrders, customers:renderCustomers, revenue:renderRevenue, ck:renderCK, admin:renderAdmin, kho:renderKho})[S.tab]();
 }
 
 const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
@@ -236,7 +239,7 @@ function renderOrders(){
           <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
           <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
-          <td>${esc(l.supplier_name)}</td>
+          <td>${esc(l.supplier_name)}${l.kho_ask?` <span class="tag bad" title="${esc(l.kho_note||"")}">Kho hỏi</span>`:""}</td>
           <td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)||"Đã TT"}</span>`:""}</td>
           <td>${l.ck_month?`<span class="tag">T${l.ck_month.slice(5,7)}/${l.ck_month.slice(0,4)}</span>`:""}</td>
           <td>${canEdit()?`<button class="b" onclick="editLine(${l.id})">Sửa</button>`:""}</td>
@@ -275,6 +278,7 @@ function editLine(id){
     <div class="dh"><b>${id?"Sửa dòng hàng":"Thêm dòng hàng"}</b><button class="b" value="cancel">✕</button></div>
     <div class="db">
       ${LINE_FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="g">${fs.map(fieldHtml).join("")}</div></fieldset>`).join("")}
+      ${l.kho_ask?`<p class="tag bad" style="display:block;padding:8px 12px;border-radius:8px">Kho hỏi lại: ${esc(l.kho_note||"(không ghi chú)")}. Sửa xong bấm Lưu, phần mềm sẽ báo kho là đã sửa.</p>`:""}
       ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp tạm tính: <b>${num(grossProfit(l))}</b></p>`:""}
       <div class="err" id="lerr"></div>
     </div>
@@ -295,6 +299,7 @@ function editLine(id){
       o[k]=v;
     });
     if (o.paid && !o.paid_date) o.paid_date = today();
+    if (id && l.kho_ask) o.kho_ask = false;
     return o;
   };
   const save = async (again) => {
@@ -578,6 +583,82 @@ function renderAdmin(){
   });
 }
 
+
+// ===== Kho / Sapo =====
+const isKhoTM = n => /^kho\s*tm$/i.test((n||"").trim());
+const sapoSuggest = r => { const q=n0(r.qty)||1, u = n0(r.cost_vn) || n0(r.cost_cn_ship) || n0(r.cost_cn_noship); return Math.round(u + (n0(r.cost_ship_cn)+n0(r.cost_ship_vn)+n0(r.cost_customs))/q); };
+const khoEdit = () => ["admin","kho"].includes(S.profile.role);
+async function renderKho(){
+  const f=S.filters; f.kst ??= "pending";
+  $("#main").innerHTML = `<div class="card"><p class="muted">Đang tải...</p></div>`;
+  const { data, error } = await sb.rpc("kho_list", { p_include_done: f.kst==="done" || f.kst==="all", p_from: f.kfrom || null });
+  if (error) { $("#main").innerHTML = `<div class="card err">${esc(error.message)}</div>`; return; }
+  S._kho = data; S._khoSel ??= new Set();
+  const q=(f.kq||"").toLowerCase();
+  const rows = data.filter(r =>
+    (f.kst==="pending" ? !r.sapo_done_date : f.kst==="done" ? !!r.sapo_done_date : f.kst==="ask" ? r.kho_ask : true) &&
+    (f.ktm || !isKhoTM(r.supplier_name)) &&
+    (!f.ksale2 || r.sale_name===f.ksale2) && (!f.kncc || (r.supplier_name||"")===f.kncc) &&
+    (!q || [r.item_name,r.invoice_name,r.supplier_name,r.sapo_code].some(x=>(x||"").toLowerCase().includes(q))));
+  rows.sort((a,b)=> f.kgroup ? ((a.supplier_name||"").localeCompare(b.supplier_name||"") || b.order_date.localeCompare(a.order_date)) : 0);
+  const nccs = [...new Set(data.map(r=>r.supplier_name).filter(Boolean))].sort();
+  const salesN = [...new Set(data.map(r=>r.sale_name).filter(Boolean))].sort();
+  const sel = S._khoSel, ed = khoEdit();
+  $("#main").innerHTML = `<div class="card">
+    <p class="muted" style="margin-top:0">Gom tất cả hàng sale mua từ nhà cung cấp. Giá Sapo gợi ý = giá mua 1 đơn vị + (vc China + vc VN + hải quan) ÷ số lượng. Hàng lấy từ Kho TM được ẩn, tick "Hiện cả Kho TM" để xem.</p>
+    <div class="bar">
+      <label>Trạng thái<select id="k_st"><option value="pending">Chờ nhập Sapo</option><option value="ask">Đang hỏi sale</option><option value="done">Đã nhập Sapo</option><option value="all">Tất cả</option></select></label>
+      <label>Nhà cung cấp<select id="k_ncc"><option value="">Tất cả</option>${nccs.map(n=>`<option ${f.kncc===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
+      <label>Sale<select id="k_sale2"><option value="">Tất cả</option>${salesN.map(n=>`<option ${f.ksale2===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
+      <label>Từ ngày<input type="date" id="k_from" value="${f.kfrom||""}"></label>
+      <label>Tìm<input id="k_q" value="${esc(f.kq||"")}" placeholder="tên hàng, mã Sapo..."></label>
+      <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="k_tm" ${f.ktm?"checked":""}> Hiện cả Kho TM</label>
+      <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="k_group" ${f.kgroup?"checked":""}> Gom theo NCC</label>
+    </div>
+    <div class="bar">
+      ${ed?`<button class="b p" id="k_done" ${sel.size?"":"disabled"}>Đã nhập Sapo (${sel.size})</button>`:""}
+      <button class="b" id="k_xls">Tải Excel (${rows.length} dòng)</button>
+      ${ed?`<span style="margin-left:auto" class="muted">Dữ liệu cũ: <input type="date" id="k_before"> <button class="b" id="k_before_go">Đánh dấu mọi dòng trước ngày này là đã nhập</button></span>`:""}
+    </div>
+    <div class="tw"><table><thead><tr><th><input type="checkbox" id="k_all"></th><th>Ngày</th><th>Sale</th><th>NCC</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá mua</th><th class="n">Phí vc</th><th class="n">Giá Sapo gợi ý</th><th>Mã Sapo</th><th class="n">Giá nhập Sapo</th><th>Ghi chú / hỏi sale</th><th>Đã nhập</th><th></th></tr></thead>
+    <tbody>${rows.slice(0,1500).map(r=>{ const sug=sapoSuggest(r), vc=n0(r.cost_ship_cn)+n0(r.cost_ship_vn)+n0(r.cost_customs); return `<tr class="${sel.has(r.id)?"sel":""}">
+      <td><input type="checkbox" data-ks="${r.id}" ${sel.has(r.id)?"checked":""}></td><td>${fmtD(r.order_date)}</td><td>${esc(r.sale_name)}</td>
+      <td>${esc(r.supplier_name)}${r.is_stock?` <span class="tag">nhập tồn</span>`:""}</td>
+      <td style="white-space:normal;min-width:200px">${esc(r.item_name)}${r.invoice_name&&r.invoice_name!==r.item_name?`<div class="muted" style="font-size:12px">HĐ: ${esc(r.invoice_name)}</div>`:""}</td>
+      <td>${esc(r.unit)}</td><td class="n">${num(r.qty)}</td><td class="n">${num(n0(r.cost_vn)||n0(r.cost_cn_ship)||n0(r.cost_cn_noship)||"")}</td><td class="n">${vc?num(vc):""}</td><td class="n">${num(sug)}</td>
+      <td><input data-kc="${r.id}" value="${esc(r.sapo_code||r.suggested_code||"")}" style="width:120px" ${ed?"":"disabled"} placeholder="mã Sapo"></td>
+      <td class="n"><input data-kp="${r.id}" type="number" step="any" value="${r.sapo_price??sug}" style="width:110px;text-align:right" ${ed?"":"disabled"}></td>
+      <td><input data-kn="${r.id}" value="${esc(r.kho_note||"")}" style="width:160px" ${ed?"":"disabled"}> <label style="display:inline"><input type="checkbox" data-ka="${r.id}" ${r.kho_ask?"checked":""} ${ed?"":"disabled"}> hỏi sale</label></td>
+      <td>${r.sapo_done_date?`<span class="tag ok">${fmtD(r.sapo_done_date)}</span>`:""}</td>
+      <td>${ed?`<button class="b" data-ksave="${r.id}">Lưu</button>`:""}</td></tr>`; }).join("") || `<tr><td colspan="15" class="muted">Không có dòng nào</td></tr>`}</tbody></table></div>
+    ${rows.length>1500?`<p class="muted">Đang hiện 1.500 dòng đầu, hãy lọc thêm.</p>`:""}
+  </div>`;
+  $("#k_st").value = f.kst;
+  const re = (k,el,v) => { f[k]=v; renderKho(); };
+  $("#k_st").onchange=e=>re("kst",0,e.target.value); $("#k_ncc").onchange=e=>re("kncc",0,e.target.value); $("#k_sale2").onchange=e=>re("ksale2",0,e.target.value);
+  $("#k_from").onchange=e=>re("kfrom",0,e.target.value); $("#k_tm").onchange=e=>re("ktm",0,e.target.checked); $("#k_group").onchange=e=>re("kgroup",0,e.target.checked);
+  const kq=$("#k_q"); kq.oninput=()=>{ clearTimeout(kq._t); kq._t=setTimeout(()=>{ f.kq=kq.value; renderKho().then(()=>{ const n=$("#k_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); }); },400); };
+  $("#main").querySelectorAll("[data-ks]").forEach(c=>c.onchange=()=>{ const id=+c.dataset.ks; c.checked?sel.add(id):sel.delete(id); c.closest("tr").className=c.checked?"sel":""; if($("#k_done")){$("#k_done").disabled=!sel.size; $("#k_done").textContent=`Đã nhập Sapo (${sel.size})`;} });
+  $("#k_all").onchange=e=>{ rows.slice(0,1500).forEach(r=>e.target.checked?sel.add(r.id):sel.delete(r.id)); renderKho(); };
+  $("#main").querySelectorAll("[data-ksave]").forEach(b=>b.onclick=async()=>{
+    const id=+b.dataset.ksave, g=k=>$(`[data-${k}="${id}"]`);
+    const { error } = await sb.rpc("kho_update",{ p_id:id, p_code:g("kc").value, p_price: g("kp").value===""?null:Number(g("kp").value), p_note:g("kn").value, p_ask:g("ka").checked });
+    toast(error?error.message:"Đã lưu"); });
+  if ($("#k_done")) $("#k_done").onclick = async () => {
+    const d = prompt("Ngày nhập Sapo (dd/mm/yyyy):", fmtD(today())); if (!d) return;
+    const iso = toDate(d) || today();
+    for (const id of sel) { const g=k=>$(`[data-${k}="${id}"]`); if (g("kc")) await sb.rpc("kho_update",{ p_id:id, p_code:g("kc").value, p_price: g("kp").value===""?null:Number(g("kp").value), p_note:g("kn").value, p_ask:g("ka").checked }); }
+    const { data:n, error } = await sb.rpc("kho_mark_done",{ p_ids:[...sel], p_date:iso });
+    if (error) return toast(error.message);
+    sel.clear(); toast(`Đã đánh dấu ${n} dòng`); renderKho(); };
+  if ($("#k_before_go")) $("#k_before_go").onclick = async () => {
+    const d=$("#k_before").value; if (!d) return toast("Chọn ngày trước");
+    if (!confirm(`Đánh dấu mọi dòng có ngày nhận trước ${fmtD(d)} là đã nhập Sapo?`)) return;
+    const { data:n, error } = await sb.rpc("kho_mark_done_before",{ p_before:d }); toast(error?error.message:`Đã đánh dấu ${n} dòng`); renderKho(); };
+  $("#k_xls").onclick = () => downloadXlsx([["Hàng nhập Sapo", rows.map(r=>({"Ngày":fmtD(r.order_date),"Sale":r.sale_name,"NCC":r.supplier_name,"Tên hàng":r.item_name,"Tên xuất HĐ":r.invoice_name,"ĐVT":r.unit,"SL":r.qty,
+    "Giá mua":n0(r.cost_vn)||n0(r.cost_cn_ship)||n0(r.cost_cn_noship)||null,"Phí vc":n0(r.cost_ship_cn)+n0(r.cost_ship_vn)+n0(r.cost_customs)||null,"Giá Sapo gợi ý":sapoSuggest(r),
+    "Mã Sapo":r.sapo_code||r.suggested_code||"","Giá nhập Sapo":r.sapo_price??sapoSuggest(r),"Đầu vào HĐ":r.input_invoice,"Ghi chú kho":r.kho_note,"Đã nhập Sapo":fmtD(r.sapo_done_date)}))]], `nhap-sapo-${today()}.xlsx`);
+}
 // ===== Nhập dữ liệu cũ =====
 const clean = v => (v===undefined||v===null) ? "" : String(v).replace(/\s+/g," ").trim();
 function toNum(v){
