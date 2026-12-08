@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TTPC - Doanh thu sale</title>
+<title>TTVINA - BÁN HÀNG</title>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <style>
@@ -135,7 +135,7 @@ async function renderLogin(){
   const { data:hasAdmin } = await sb.rpc("admin_exists");
   $("#app").innerHTML = `
   <div class="card login">
-    <h2 style="margin-top:0">TTPC - Doanh thu sale</h2>
+    <h2 style="margin-top:0">TTVINA - BÁN HÀNG</h2>
     ${hasAdmin===false ? `<p class="muted">Chưa có tài khoản admin. Tạo tài khoản admin đầu tiên:</p>
       <label>Họ tên<input id="bn"></label>` : ""}
     <label>Tên đăng nhập<input id="lu" autocomplete="username" autocapitalize="none"></label>
@@ -164,7 +164,7 @@ function render(){
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
   $("#app").innerHTML = `
   <header>
-    <h1>TTPC - Doanh thu sale</h1>
+    <h1>TTVINA - BÁN HÀNG</h1>
     <nav>${tabs.map(([k,v])=>`<button class="${S.tab===k?"on":""}" onclick="S.tab='${k}';render()">${v}</button>`).join("")}</nav>
     <div class="who"><span>${esc(S.profile.full_name)} · ${ROLES[S.profile.role]}</span><button class="b" onclick="logout()">Đăng xuất</button></div>
   </header>
