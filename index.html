@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTPC - Doanh thu sale</title>
+<script src="vendor/supabase.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e5e7eb;--pri:#1f6feb;--pri2:#e8f0fe;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:16px;margin:0 8px 0 0}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font:inherit;color:var(--mute)}
+nav button.on{background:var(--pri2);color:var(--pri);font-weight:600}
+.who{margin-left:auto;color:var(--mute);font-size:13px;display:flex;gap:8px;align-items:center}
+main{padding:16px;max-width:1500px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px}
+.bar label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+button.b{font:inherit;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+button.p{background:var(--pri);border-color:var(--pri);color:#fff}
+button.d{color:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+.tw{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left;vertical-align:top}
+th{background:#f3f4f6;position:sticky;top:0;font-size:12px;color:#374151;z-index:1}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.sel td{background:#fff8e1}
+tbody tr:hover td{background:#f9fafb}
+tfoot td{font-weight:600;background:#f9fafb;position:sticky;bottom:0}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eef2f7}
+.tag.ok{background:#dcfce7;color:var(--ok)}.tag.warn{background:#fef3c7;color:var(--warn)}.tag.bad{background:#fee2e2;color:var(--bad)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.kpi .l{font-size:12px;color:var(--mute)}.kpi .v{font-size:20px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.muted{color:var(--mute)}
+dialog{border:0;border-radius:14px;padding:0;max-width:min(980px,96vw);width:100%;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+.dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.db{padding:14px 16px;max-height:72vh;overflow:auto}
+.df{padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:10px 12px}
+legend{font-size:12px;font-weight:600;color:var(--pri);padding:0 4px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.g label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
+.login{max-width:380px;margin:10vh auto}
+.login label{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:13px}
+.err{color:var(--bad);font-size:13px;min-height:18px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:9px 16px;border-radius:10px;z-index:99;display:none}
+@media (max-width:700px){main{padding:10px}header h1{font-size:15px}.who span{display:none}th,td{padding:5px 6px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ===== Cấu hình =====
+const SUPABASE_URL = "https://cpeidiipzmletxgnmfxl.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwZWlkaWlwem1sZXR4Z25tZnhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NDQwNzcsImV4cCI6MjExMjMyMDA3N30.mOaG7sT4w-3PfhmsmB_fzMRnGBH6fLGTJFtCrX-mN88";
+const EMAIL_DOMAIN = "ttpc.app";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const CUST_STATUS = ["Công nợ","Đã có PO","Đã thanh toán","Hủy PO"];
+const ENTITIES = ["TTPC","TT vina"];
+const PRICING = {khong:"Không có gì", chiet_khau:"Chiết khấu %", gui_gia:"Gửi giá", nhan_gia:"Tỉ lệ nhân giá"};
+const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
+
+const S = { me:null, profile:null, tab:"orders", customers:[], lines:[], profiles:[], selected:new Set(), filters:{} };
+const $ = (s, el=document) => el.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = v => (v === null || v === undefined || v === "") ? "" : Number(v).toLocaleString("vi-VN");
+const n0 = v => Number(v) || 0;
+const fmtD = d => d ? d.split("-").reverse().join("/") : "";
+const ym = d => d ? d.slice(0,7) : "";
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const thisMonth = () => today().slice(0,7);
+const isAdmin = () => S.profile?.role === "admin";
+const viewAll = () => ["admin","sep"].includes(S.profile?.role);
+const canEdit = () => ["admin","sale"].includes(S.profile?.role);
+function toast(m){ const t=$("#toast"); t.textContent=m; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2600); }
+const toEmail = u => { u=(u||"").trim().toLowerCase(); return u.includes("@") ? u : `${u}@${EMAIL_DOMAIN}`; };
+const userLabel = id => { const p = S.profiles.find(x=>x.id===id); return p ? (p.full_name||p.email) : ""; };
+const custOf = id => S.customers.find(c=>c.id===id);
+
+// Giá vốn 1 đơn vị (VN hoặc China có vc hoặc China chưa vc)
+const unitCost = l => n0(l.cost_vn) || n0(l.cost_cn_ship) || n0(l.cost_cn_noship);
+// Lãi gộp tạm tính
+const grossProfit = l => n0(l.amount) - unitCost(l)*n0(l.qty) - n0(l.cost_ship_cn) - n0(l.cost_ship_vn) - n0(l.cost_customs) - n0(l.cost_input) - n0(l.pct_internal) - n0(l.pct_customer) - n0(l.send_price);
+const isInvoiced = l => (l.invoice_status||"").toLowerCase().startsWith("đã xuất") || (!!l.invoice_date && !l.invoice_status);
+
+// ===== Khởi động =====
+async function boot(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if (!session) return renderLogin();
+  S.me = session.user;
+  const { data:prof } = await sb.from("profiles").select("*").eq("id", S.me.id).single();
+  S.profile = prof;
+  if (!prof || !prof.active || !prof.role) {
+    $("#app").innerHTML = `<div class="card login"><h2>Tài khoản chưa được kích hoạt</h2><p class="muted">Vui lòng liên hệ admin.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
+    return;
+  }
+  if (!["admin","sep","sale"].includes(prof.role)) {
+    $("#app").innerHTML = `<div class="card login"><h2>Xin chào ${esc(prof.full_name)}</h2><p class="muted">Phần dành cho ${ROLES[prof.role]} đang được xây dựng.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
+    return;
+  }
+  await loadAll();
+  render();
+}
+
+async function fetchAllLines(){
+  let all=[], from=0, size=1000;
+  while (true) {
+    const { data, error } = await sb.from("order_lines").select("*").order("order_date",{ascending:false}).order("id",{ascending:false}).range(from, from+size-1);
+    if (error) { toast("Lỗi tải đơn: "+error.message); break; }
+    all = all.concat(data); if (data.length < size) break; from += size;
+  }
+  return all;
+}
+async function loadAll(){
+  const [c, p, lines] = await Promise.all([
+    sb.from("customers").select("*").order("code"),
+    sb.from("profiles").select("*").order("full_name"),
+    fetchAllLines()
+  ]);
+  S.customers = c.data||[]; S.profiles = p.data||[]; S.lines = lines;
+}
+
+async function renderLogin(){
+  const { data:hasAdmin } = await sb.rpc("admin_exists");
+  $("#app").innerHTML = `
+  <div class="card login">
+    <h2 style="margin-top:0">TTPC - Doanh thu sale</h2>
+    ${hasAdmin===false ? `<p class="muted">Chưa có tài khoản admin. Tạo tài khoản admin đầu tiên:</p>
+      <label>Họ tên<input id="bn"></label>` : ""}
+    <label>Tên đăng nhập<input id="lu" autocomplete="username" autocapitalize="none"></label>
+    <label>Mật khẩu<input id="lp" type="password" autocomplete="current-password"></label>
+    <div class="err" id="le"></div>
+    <button class="b p" style="width:100%" id="lb">${hasAdmin===false ? "Tạo admin và đăng nhập" : "Đăng nhập"}</button>
+  </div>`;
+  const go = async () => {
+    $("#le").textContent=""; $("#lb").disabled=true;
+    const u=$("#lu").value, pw=$("#lp").value;
+    if (hasAdmin===false) {
+      const { data, error } = await sb.functions.invoke("admin-users",{ body:{action:"bootstrap", username:u, password:pw, full_name:$("#bn").value} });
+      if (error || data?.error) { $("#le").textContent = data?.error || error.message; $("#lb").disabled=false; return; }
+    }
+    const { error } = await sb.auth.signInWithPassword({ email:toEmail(u), password:pw });
+    if (error) { $("#le").textContent = "Sai tên đăng nhập hoặc mật khẩu"; $("#lb").disabled=false; return; }
+    boot();
+  };
+  $("#lb").onclick = go; $("#lp").onkeydown = e => { if (e.key==="Enter") go(); };
+}
+async function logout(){ await sb.auth.signOut(); location.reload(); }
+
+// ===== Khung =====
+function render(){
+  const tabs = [["orders","Đơn hàng"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
+  if (isAdmin()) tabs.push(["admin","Quản trị"]);
+  $("#app").innerHTML = `
+  <header>
+    <h1>TTPC - Doanh thu sale</h1>
+    <nav>${tabs.map(([k,v])=>`<button class="${S.tab===k?"on":""}" onclick="S.tab='${k}';render()">${v}</button>`).join("")}</nav>
+    <div class="who"><span>${esc(S.profile.full_name)} · ${ROLES[S.profile.role]}</span><button class="b" onclick="logout()">Đăng xuất</button></div>
+  </header>
+  <main id="main"></main>
+  <dialog id="dlg"></dialog>`;
+  ({orders:renderOrders, customers:renderCustomers, revenue:renderRevenue, ck:renderCK, admin:renderAdmin})[S.tab]();
+}
+
+const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
+const custOptions = (val, saleId, withAll=true) => (withAll?`<option value="">Tất cả khách</option>`:`<option value="">-- chọn khách --</option>`) + S.customers.filter(c=>!saleId||c.sale_id===saleId).map(c=>`<option value="${c.id}" ${String(val)===String(c.id)?"selected":""}>${esc(c.code)}</option>`).join("");
+
+// ===== Đơn hàng =====
+function filteredLines(){
+  const f = S.filters, q=(f.q||"").toLowerCase();
+  return S.lines.filter(l =>
+    (!f.sale || l.sale_id===f.sale) &&
+    (!f.cust || String(l.customer_id)===f.cust) &&
+    (!f.from || l.order_date>=f.from) && (!f.to || l.order_date<=f.to) &&
+    (!f.st || l.customer_status===f.st) &&
+    (!f.inv || (f.inv==="yes" ? isInvoiced(l) : !isInvoiced(l))) &&
+    (!f.ent || l.invoice_entity===f.ent) &&
+    (!f.paid || (f.paid==="yes" ? l.paid : !l.paid)) &&
+    (!q || [l.item_name,l.invoice_name,l.po_number,l.supplier_name,l.note,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(q)))
+  );
+}
+function renderOrders(){
+  const f=S.filters;
+  const rows = filteredLines();
+  const total = rows.reduce((a,l)=>a+n0(l.amount),0);
+  $("#main").innerHTML = `
+  <div class="card">
+    <div class="bar">
+      ${viewAll()?`<label>Sale<select id="f_sale">${saleOptions(f.sale)}</select></label>`:""}
+      <label>Khách<select id="f_cust">${custOptions(f.cust, f.sale)}</select></label>
+      <label>Từ ngày nhận<input type="date" id="f_from" value="${f.from||""}"></label>
+      <label>Đến ngày<input type="date" id="f_to" value="${f.to||""}"></label>
+      <label>TT khách<select id="f_st"><option value="">Tất cả</option>${CUST_STATUS.map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label>Xuất HĐ<select id="f_inv"><option value="">Tất cả</option><option value="yes" ${f.inv==="yes"?"selected":""}>Đã xuất</option><option value="no" ${f.inv==="no"?"selected":""}>Chưa xuất</option></select></label>
+      <label>Bên xuất<select id="f_ent"><option value="">Tất cả</option>${ENTITIES.map(s=>`<option ${f.ent===s?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label>Khách đã TT<select id="f_paid"><option value="">Tất cả</option><option value="yes" ${f.paid==="yes"?"selected":""}>Đã thanh toán</option><option value="no" ${f.paid==="no"?"selected":""}>Chưa</option></select></label>
+      <label>Tìm<input id="f_q" placeholder="tên hàng, PO, NCC..." value="${esc(f.q||"")}"></label>
+      <button class="b" onclick="S.filters={};S.selected.clear();renderOrders()">Xóa lọc</button>
+    </div>
+    <div class="bar">
+      ${canEdit()?`<button class="b p" onclick="editLine()">+ Thêm dòng hàng</button>
+      <button class="b" onclick="markPaid()" ${S.selected.size?"":"disabled"}>Khách đã thanh toán (${S.selected.size})</button>`:""}
+      <button class="b" onclick="exportLines()">Tải Excel (${rows.length} dòng)</button>
+      <span class="muted" style="margin-left:auto">Tổng thành tiền: <b>${num(total)}</b></span>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th><input type="checkbox" id="selall"></th>
+        <th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Giá bán</th><th class="n">Thành tiền</th>
+        <th>Giao TT</th><th>TT khách</th><th>Số PO</th><th>Bên xuất</th><th>Xuất HĐ</th><th>NCC</th><th>Khách TT</th><th>CK đã trả</th><th></th></tr></thead>
+      <tbody>${rows.slice(0,1500).map(l=>`
+        <tr class="${S.selected.has(l.id)?"sel":""}">
+          <td><input type="checkbox" data-id="${l.id}" ${S.selected.has(l.id)?"checked":""}></td>
+          <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
+          <td>${esc(custOf(l.customer_id)?.code)}</td>
+          <td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit)}</td>
+          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>
+          <td>${fmtD(l.delivery_actual)}</td>
+          <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
+          <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
+          <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
+          <td>${esc(l.supplier_name)}</td>
+          <td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)||"Đã TT"}</span>`:""}</td>
+          <td>${l.ck_month?`<span class="tag">T${l.ck_month.slice(5,7)}/${l.ck_month.slice(0,4)}</span>`:""}</td>
+          <td>${canEdit()?`<button class="b" onclick="editLine(${l.id})">Sửa</button>`:""}</td>
+        </tr>`).join("")}</tbody>
+    </table></div>
+    ${rows.length>1500?`<p class="muted">Đang hiện 1.500 dòng đầu. Hãy lọc thêm để xem hết, hoặc tải Excel.</p>`:""}
+  </div>`;
+  const bind = (id,key) => { const el=$("#"+id); if(!el) return; el.onchange = () => { S.filters[key]=el.value; if(key==="sale") S.filters.cust=""; S.selected.clear(); renderOrders(); }; };
+  bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_paid","paid");
+  const q=$("#f_q"); q.oninput = () => { clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.q=q.value; renderOrders(); const n=$("#f_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },350); };
+  $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); renderOrders(); });
+  $("#selall").onchange = e => { rows.slice(0,1500).forEach(l => e.target.checked?S.selected.add(l.id):S.selected.delete(l.id)); renderOrders(); };
+}
+
+const LINE_FIELDS = [
+  ["Đơn hàng", [["order_date","Ngày nhận","date"],["customer_id","Khách hàng","cust"],["item_name","Tên hàng hóa","text"],["invoice_name","Tên xuất hóa đơn","text"],["unit","ĐVT","text"],["qty","Số lượng","num"],["price","Giá bán","num"],["po_number","Số PO","text"],["note","Ghi chú","text"]]],
+  ["Giá nhập (1 đơn vị)", [["cost_vn","Hàng mua tại VN","num"],["cost_cn_ship","China - có vc","num"],["cost_cn_noship","China - chưa vc","num"]]],
+  ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc","text"]]],
+  ["Khách hàng thanh toán", [["customer_status","Tình trạng","sel:"+CUST_STATUS.join("|")],["payment_method","Hình thức thanh toán","text"],["paid","Khách đã thanh toán","bool"],["paid_date","Ngày khách thanh toán","date"]]],
+  ["Xuất hóa đơn", [["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","text"],["invoice_date","Ngày xuất","date"]]],
+  ["Nhà cung cấp", [["supplier_name","Tên NCC","text"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_status","Trạng thái TT NCC","text"],["supplier_payment_method","Hình thức TT","text"],["input_invoice","Đầu vào hóa đơn","text"]]],
+  ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
+];
+function editLine(id){
+  const l = id ? S.lines.find(x=>x.id===id) : { order_date: today(), sale_id: S.me.id, qty:1, price:0 };
+  const saleId = l.sale_id;
+  const fieldHtml = ([k,label,t]) => {
+    const v = l[k];
+    if (t==="cust") return `<label>${label} *<select name="${k}">${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
+    if (t==="bool") return `<label>${label}<select name="${k}"><option value="false">Chưa</option><option value="true" ${v?"selected":""}>Đã thanh toán</option></select></label>`;
+    if (t.startsWith("sel:")) return `<label>${label}<select name="${k}"><option value=""></option>${t.slice(4).split("|").map(o=>`<option ${v===o?"selected":""}>${o}</option>`).join("")}</select></label>`;
+    return `<label>${label}${k==="item_name"||k==="order_date"?" *":""}<input name="${k}" type="${t==="num"?"number":t}" ${t==="num"?'step="any"':""} value="${esc(v??"")}"></label>`;
+  };
+  const dlg=$("#dlg");
+  dlg.innerHTML = `<form method="dialog" id="lf">
+    <div class="dh"><b>${id?"Sửa dòng hàng":"Thêm dòng hàng"}</b><button class="b" value="cancel">✕</button></div>
+    <div class="db">
+      ${LINE_FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="g">${fs.map(fieldHtml).join("")}</div></fieldset>`).join("")}
+      ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp tạm tính: <b>${num(grossProfit(l))}</b></p>`:""}
+      <div class="err" id="lerr"></div>
+    </div>
+    <div class="df">
+      ${id?`<button type="button" class="b d" id="ldel">Xóa</button>`:""}
+      ${!id?`<button type="button" class="b" id="lsave2">Lưu và thêm dòng khác</button>`:""}
+      <button type="button" class="b p" id="lsave">Lưu</button>
+    </div></form>`;
+  dlg.showModal();
+  const collect = () => {
+    const fd = new FormData($("#lf")), o={};
+    LINE_FIELDS.flatMap(g=>g[1]).forEach(([k,,t]) => {
+      let v = fd.get(k);
+      if (t==="num") v = v===""?null:Number(v);
+      else if (t==="bool") v = v==="true";
+      else if (t==="cust") v = v?Number(v):null;
+      else v = (v||"").trim()||null;
+      o[k]=v;
+    });
+    if (o.paid && !o.paid_date) o.paid_date = today();
+    return o;
+  };
+  const save = async (again) => {
+    const o = collect();
+    if (!o.order_date || !o.item_name || !o.customer_id) { $("#lerr").textContent="Cần nhập ngày nhận, khách hàng và tên hàng."; return; }
+    if (!id) o.sale_id = isAdmin() ? (custOf(o.customer_id)?.sale_id || S.me.id) : S.me.id;
+    const q = id ? sb.from("order_lines").update(o).eq("id",id).select().single() : sb.from("order_lines").insert(o).select().single();
+    const { data, error } = await q;
+    if (error) { $("#lerr").textContent = error.message; return; }
+    if (id) S.lines = S.lines.map(x=>x.id===id?data:x); else S.lines.unshift(data);
+    toast("Đã lưu");
+    if (again) { dlg.close(); editLine(); const f=$("#lf"); f.order_date.value=o.order_date; f.customer_id.value=o.customer_id; f.po_number.value=o.po_number||""; }
+    else { dlg.close(); renderOrders(); }
+  };
+  $("#lsave").onclick = () => save(false);
+  if ($("#lsave2")) $("#lsave2").onclick = () => save(true);
+  if ($("#ldel")) $("#ldel").onclick = async () => {
+    if (!confirm("Xóa dòng hàng này?")) return;
+    const { error } = await sb.from("order_lines").delete().eq("id",id);
+    if (error) { $("#lerr").textContent = error.message; return; }
+    S.lines = S.lines.filter(x=>x.id!==id); dlg.close(); renderOrders(); toast("Đã xóa");
+  };
+}
+
+function markPaid(){
+  const dlg=$("#dlg");
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Khách đã thanh toán ${S.selected.size} dòng</b><button class="b" value="c">✕</button></div>
+    <div class="db"><label>Ngày khách thanh toán <input type="date" id="pd" value="${today()}"></label></div>
+    <div class="df"><button type="button" class="b" id="unpaid">Bỏ đánh dấu</button><button type="button" class="b p" id="pok">Xác nhận</button></div></form>`;
+  dlg.showModal();
+  const apply = async (paid) => {
+    const ids=[...S.selected], patch = paid ? {paid:true, paid_date:$("#pd").value||today()} : {paid:false, paid_date:null};
+    const { data, error } = await sb.from("order_lines").update(patch).in("id",ids).select();
+    if (error) return toast(error.message);
+    const m = new Map(data.map(d=>[d.id,d])); S.lines = S.lines.map(x=>m.get(x.id)||x);
+    S.selected.clear(); dlg.close(); renderOrders(); toast(`Đã cập nhật ${data.length} dòng`);
+  };
+  $("#pok").onclick=()=>apply(true); $("#unpaid").onclick=()=>apply(false);
+}
+
+function lineToRow(l){
+  return {
+    "Ngày nhận":fmtD(l.order_date), "Sale":userLabel(l.sale_id), "Khách":custOf(l.customer_id)?.code||"", "Tên hàng hóa":l.item_name, "Tên xuất HĐ":l.invoice_name||"",
+    "Giá nhập VN":l.cost_vn, "China có vc":l.cost_cn_ship, "China chưa vc":l.cost_cn_noship, "ĐVT":l.unit, "Số lượng":l.qty, "Giá bán":l.price, "Thành tiền":l.amount,
+    "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":l.customer_status, "Hình thức TT":l.payment_method, "Số PO":l.po_number,
+    "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
+    "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "CP đầu vào":l.cost_input,
+    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
+  };
+}
+function downloadXlsx(sheets, filename){
+  const wb = XLSX.utils.book_new();
+  sheets.forEach(([name, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), name.slice(0,31)));
+  XLSX.writeFile(wb, filename);
+}
+function exportLines(){ downloadXlsx([["Đơn hàng", filteredLines().map(lineToRow)]], `don-hang-${today()}.xlsx`); }
+
+// ===== Khách hàng =====
+function renderCustomers(){
+  const f=S.filters;
+  const list = S.customers.filter(c=>(!f.csale||c.sale_id===f.csale) && (!f.cq || (c.code+" "+(c.name||"")).toLowerCase().includes(f.cq.toLowerCase())));
+  $("#main").innerHTML = `<div class="card">
+    <div class="bar">
+      ${viewAll()?`<label>Sale<select id="c_sale">${saleOptions(f.csale)}</select></label>`:""}
+      <label>Tìm<input id="c_q" value="${esc(f.cq||"")}"></label>
+      ${canEdit()?`<button class="b p" onclick="editCustomer()">+ Thêm khách</button>`:""}
+    </div>
+    <div class="tw"><table><thead><tr><th>Mã KH</th><th>Tên khách hàng</th>${viewAll()?"<th>Sale</th>":""}<th>Cách tính báo giá</th><th class="n">%</th><th>Thanh toán</th><th>Giao hàng</th><th>Người phụ trách</th><th>SĐT</th><th></th></tr></thead>
+    <tbody>${list.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td style="white-space:normal">${esc(c.name)}</td>${viewAll()?`<td>${esc(userLabel(c.sale_id))}</td>`:""}
+      <td>${PRICING[c.pricing_type]||""}</td><td class="n">${c.pricing_percent??""}</td><td>${esc(c.payment_terms)}</td><td>${esc(c.delivery_method)}</td><td>${esc(c.contact)}</td><td>${esc(c.phone)}</td>
+      <td>${canEdit()?`<button class="b" onclick="editCustomer(${c.id})">Sửa</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
+  if ($("#c_sale")) $("#c_sale").onchange = e => { S.filters.csale=e.target.value; renderCustomers(); };
+  const q=$("#c_q"); q.oninput=()=>{ clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.cq=q.value; renderCustomers(); const n=$("#c_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+}
+function editCustomer(id){
+  const c = id ? S.customers.find(x=>x.id===id) : { sale_id:S.me.id, pricing_type:"khong" };
+  const dlg=$("#dlg");
+  dlg.innerHTML = `<form method="dialog" id="cf"><div class="dh"><b>${id?"Sửa khách":"Thêm khách"}</b><button class="b" value="c">✕</button></div>
+  <div class="db"><div class="g">
+    <label>Mã KH *<input name="code" value="${esc(c.code||"")}"></label>
+    <label style="grid-column:span 2">Tên khách hàng<input name="name" value="${esc(c.name||"")}"></label>
+    ${isAdmin()?`<label>Sale phụ trách<select name="sale_id">${saleOptions(c.sale_id,false)}</select></label>`:""}
+    <label style="grid-column:span 2">Địa chỉ<input name="address" value="${esc(c.address||"")}"></label>
+    <label>Người phụ trách<input name="contact" value="${esc(c.contact||"")}"></label>
+    <label>SĐT<input name="phone" value="${esc(c.phone||"")}"></label>
+    <label>Cách tính báo giá<select name="pricing_type">${Object.entries(PRICING).map(([k,v])=>`<option value="${k}" ${c.pricing_type===k?"selected":""}>${v}</option>`).join("")}</select></label>
+    <label>% chiết khấu / tỉ lệ nhân<input name="pricing_percent" type="number" step="any" value="${c.pricing_percent??""}"></label>
+    <label>Thanh toán<input name="payment_terms" value="${esc(c.payment_terms||"")}"></label>
+    <label>Giao hàng<input name="delivery_method" value="${esc(c.delivery_method||"")}"></label>
+    <label style="grid-column:1/-1">Ghi chú<input name="note" value="${esc(c.note||"")}"></label>
+  </div><div class="err" id="cerr"></div></div>
+  <div class="df"><button type="button" class="b p" id="csave">Lưu</button></div></form>`;
+  dlg.showModal();
+  $("#csave").onclick = async () => {
+    const fd=new FormData($("#cf")), o={};
+    ["code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
+    o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
+    if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
+    if (!o.code) { $("#cerr").textContent="Cần nhập mã khách."; return; }
+    const { data, error } = id ? await sb.from("customers").update(o).eq("id",id).select().single() : await sb.from("customers").insert(o).select().single();
+    if (error) { $("#cerr").textContent = error.message.includes("duplicate")?"Mã khách này đã có.":error.message; return; }
+    if (id) S.customers = S.customers.map(x=>x.id===id?data:x); else S.customers.push(data);
+    S.customers.sort((a,b)=>a.code.localeCompare(b.code));
+    dlg.close(); renderCustomers(); toast("Đã lưu khách");
+  };
+}
+
+// ===== Doanh thu =====
+function renderRevenue(){
+  const f=S.filters; f.rmonth ??= thisMonth(); f.ryear ??= today().slice(0,4);
+  const mine = S.lines.filter(l => (!f.rsale || l.sale_id===f.rsale) && l.customer_status!=="Hủy PO");
+  const sales = viewAll() ? S.profiles.filter(p=>mine.some(l=>l.sale_id===p.id)) : [S.profile];
+  // Doanh thu ngày (theo ngày nhận đơn)
+  const inMonth = mine.filter(l=>ym(l.order_date)===f.rmonth);
+  const days = [...new Set(inMonth.map(l=>l.order_date))].sort().reverse();
+  const dayTotal = (d,sid) => inMonth.filter(l=>l.order_date===d && (!sid||l.sale_id===sid)).reduce((a,l)=>a+n0(l.amount),0);
+  // Doanh số tháng (hàng đã xuất HĐ, theo tháng xuất)
+  const inv = mine.filter(l=>isInvoiced(l) && l.invoice_date && l.invoice_date.startsWith(f.ryear));
+  const months = Array.from({length:12},(_,i)=>`${f.ryear}-${String(i+1).padStart(2,"0")}`);
+  const monthTotal = (m,sid,ent) => inv.filter(l=>ym(l.invoice_date)===m && (!sid||l.sale_id===sid) && (!ent||l.invoice_entity===ent)).reduce((a,l)=>a+n0(l.amount),0);
+  // Theo khách x 12 tháng (đã xuất HĐ)
+  const custIds = [...new Set(inv.map(l=>l.customer_id))];
+  const custRows = custIds.map(cid => ({ cid, vals: months.map(m=>inv.filter(l=>l.customer_id===cid && ym(l.invoice_date)===m).reduce((a,l)=>a+n0(l.amount),0)) }))
+    .map(r=>({...r, total:r.vals.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.total-a.total);
+  const monthSum = inMonth.reduce((a,l)=>a+n0(l.amount),0);
+  const invMonth = monthTotal(f.rmonth);
+  const gp = inv.filter(l=>ym(l.invoice_date)===f.rmonth).reduce((a,l)=>a+grossProfit(l),0);
+  const todaySum = mine.filter(l=>l.order_date===today()).reduce((a,l)=>a+n0(l.amount),0);
+  $("#main").innerHTML = `
+  <div class="card"><div class="bar">
+    ${viewAll()?`<label>Sale<select id="r_sale">${saleOptions(f.rsale)}</select></label>`:""}
+    <label>Tháng<input type="month" id="r_month" value="${f.rmonth}"></label>
+    <label>Năm<input type="number" id="r_year" value="${f.ryear}" style="width:90px"></label>
+    <button class="b" onclick="exportRevenue()">Tải Excel báo cáo</button>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">Doanh thu hôm nay (ngày nhận)</div><div class="v">${num(todaySum)}</div></div>
+    <div class="kpi"><div class="l">Doanh thu tháng ${f.rmonth.slice(5)} (ngày nhận)</div><div class="v">${num(monthSum)}</div></div>
+    <div class="kpi"><div class="l">Doanh số tháng ${f.rmonth.slice(5)} (đã xuất HĐ)</div><div class="v">${num(invMonth)}</div></div>
+    <div class="kpi"><div class="l">Lãi gộp tạm tính tháng ${f.rmonth.slice(5)}</div><div class="v">${num(gp)}</div></div>
+  </div></div>
+
+  <div class="card"><h3 style="margin-top:0">Doanh thu ngày, tháng ${f.rmonth.slice(5)}/${f.rmonth.slice(0,4)} <span class="muted" style="font-weight:400;font-size:13px">(theo ngày nhận đơn, không tính Hủy PO)</span></h3>
+  <div class="tw"><table><thead><tr><th>Ngày</th>${sales.map(s=>`<th class="n">${esc(s.full_name)}</th>`).join("")}${sales.length>1?`<th class="n">Tổng</th>`:""}</tr></thead>
+  <tbody>${days.map(d=>`<tr><td>${fmtD(d)}</td>${sales.map(s=>`<td class="n">${num(dayTotal(d,s.id))}</td>`).join("")}${sales.length>1?`<td class="n"><b>${num(dayTotal(d))}</b></td>`:""}</tr>`).join("") || `<tr><td class="muted">Chưa có đơn trong tháng</td></tr>`}</tbody>
+  <tfoot><tr><td>Tổng</td>${sales.map(s=>`<td class="n">${num(inMonth.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`).join("")}${sales.length>1?`<td class="n">${num(monthSum)}</td>`:""}</tr></tfoot></table></div></div>
+
+  <div class="card"><h3 style="margin-top:0">Doanh số sale năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(chỉ hàng đã xuất hóa đơn, theo tháng xuất)</span></h3>
+  <div class="tw"><table><thead><tr><th>Tháng</th>${sales.map(s=>`<th class="n">${esc(s.full_name)}</th>`).join("")}<th class="n">TTPC</th><th class="n">TT vina</th><th class="n">Tổng</th></tr></thead>
+  <tbody>${months.map(m=>`<tr><td>T${m.slice(5)}</td>${sales.map(s=>`<td class="n">${num(monthTotal(m,s.id))}</td>`).join("")}<td class="n">${num(monthTotal(m,null,"TTPC"))}</td><td class="n">${num(monthTotal(m,null,"TT vina"))}</td><td class="n"><b>${num(monthTotal(m))}</b></td></tr>`).join("")}</tbody>
+  <tfoot><tr><td>Cả năm</td>${sales.map(s=>`<td class="n">${num(inv.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`).join("")}<td class="n">${num(inv.filter(l=>l.invoice_entity==="TTPC").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>l.invoice_entity==="TT vina").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.reduce((a,l)=>a+n0(l.amount),0))}</td></tr></tfoot></table></div></div>
+
+  <div class="card"><h3 style="margin-top:0">Doanh số theo khách năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(đã xuất HĐ)</span></h3>
+  <div class="tw"><table><thead><tr><th>Khách</th>${viewAll()?"<th>Sale</th>":""}${months.map(m=>`<th class="n">T${m.slice(5)}</th>`).join("")}<th class="n">Tổng</th></tr></thead>
+  <tbody>${custRows.map(r=>`<tr><td>${esc(custOf(r.cid)?.code)}</td>${viewAll()?`<td>${esc(userLabel(custOf(r.cid)?.sale_id))}</td>`:""}${r.vals.map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(r.total)}</b></td></tr>`).join("")}</tbody></table></div></div>`;
+  if ($("#r_sale")) $("#r_sale").onchange = e => { f.rsale=e.target.value; renderRevenue(); };
+  $("#r_month").onchange = e => { f.rmonth=e.target.value||thisMonth(); renderRevenue(); };
+  $("#r_year").onchange = e => { f.ryear=e.target.value; renderRevenue(); };
+  S._rev = { sales, days, dayTotal, months, monthTotal, custRows };
+}
+function exportRevenue(){
+  const { sales, days, dayTotal, months, monthTotal, custRows } = S._rev, f=S.filters;
+  const daily = days.map(d=>{ const r={"Ngày":fmtD(d)}; sales.forEach(s=>r[s.full_name]=dayTotal(d,s.id)); r["Tổng"]=dayTotal(d); return r; });
+  const monthly = months.map(m=>{ const r={"Tháng":"T"+m.slice(5)}; sales.forEach(s=>r[s.full_name]=monthTotal(m,s.id)); r.TTPC=monthTotal(m,null,"TTPC"); r["TT vina"]=monthTotal(m,null,"TT vina"); r["Tổng"]=monthTotal(m); return r; });
+  const byCust = custRows.map(x=>{ const r={"Khách":custOf(x.cid)?.code, "Sale":userLabel(custOf(x.cid)?.sale_id)}; months.forEach((m,i)=>r["T"+m.slice(5)]=x.vals[i]); r["Tổng"]=x.total; return r; });
+  downloadXlsx([["Doanh thu ngày "+f.rmonth, daily],["Doanh số tháng "+f.ryear, monthly],["Theo khách "+f.ryear, byCust]], `bao-cao-doanh-thu-${f.rmonth}.xlsx`);
+}
+
+// ===== Tính % / gửi giá =====
+function ckSuggest(l){
+  if (n0(l.pct_customer) || n0(l.send_price)) return n0(l.pct_customer) + n0(l.send_price);
+  const c = custOf(l.customer_id);
+  if (c?.pricing_type==="chiet_khau" && c.pricing_percent) return Math.round(n0(l.amount)*c.pricing_percent/100);
+  return 0;
+}
+function renderCK(){
+  const f=S.filters; f.kmonth ??= thisMonth();
+  const saleId = viewAll() ? f.ksale : S.me.id;
+  const pending = S.lines.filter(l=>l.paid && !l.ck_month && (!saleId||l.sale_id===saleId) && (!f.kcust||String(l.customer_id)===f.kcust) && l.customer_status!=="Hủy PO");
+  const done = S.lines.filter(l=>l.ck_month && ym(l.ck_month)===f.kmonth && (!saleId||l.sale_id===saleId) && (!f.kcust||String(l.customer_id)===f.kcust));
+  S._ck = { pending, done, vals: S._ck?.vals || {} };
+  const vals = S._ck.vals;
+  pending.forEach(l => { if (vals[l.id]===undefined) vals[l.id]=ckSuggest(l); });
+  const tot = pending.reduce((a,l)=>a+n0(l.amount),0), ckTot = pending.reduce((a,l)=>a+n0(vals[l.id]),0);
+  const c = custOf(Number(f.kcust));
+  $("#main").innerHTML = `
+  <div class="card">
+    <p class="muted" style="margin-top:0">Chỉ tính trên hàng <b>khách đã thanh toán</b> và chưa trả chiết khấu. Gợi ý = % khách + gửi giá đã nhập ở dòng hàng, nếu trống thì lấy % chiết khấu của khách × thành tiền. Sửa được từng dòng trước khi chốt.</p>
+    <div class="bar">
+      ${viewAll()?`<label>Sale<select id="k_sale">${saleOptions(f.ksale)}</select></label>`:""}
+      <label>Khách<select id="k_cust">${custOptions(f.kcust, saleId)}</select></label>
+      <label>Tháng trả CK<input type="month" id="k_month" value="${f.kmonth}"></label>
+      ${c?`<span class="tag">${PRICING[c.pricing_type]}${c.pricing_percent?` ${c.pricing_percent}%`:""}</span>`:""}
+    </div>
+    <div class="bar">
+      <button class="b p" id="k_close" ${pending.length&&f.kcust&&canEdit()?"":"disabled"}>Chốt trả CK tháng ${f.kmonth.slice(5)} (${pending.length} dòng)</button>
+      <button class="b" onclick="exportCK()">Tải Excel</button>
+      <span class="muted" style="margin-left:auto">Thành tiền đã TT: <b>${num(tot)}</b> · Tổng CK: <b>${num(ckTot)}</b></span>
+    </div>
+    ${!f.kcust?`<p class="muted">Chọn một khách để chốt.</p>`:""}
+    <div class="tw"><table><thead><tr><th>Khách</th><th>Ngày nhận</th><th>Tên hàng</th><th class="n">SL</th><th class="n">Giá bán</th><th class="n">Thành tiền</th><th>Số PO</th><th>Xuất HĐ</th><th>Ngày khách TT</th><th class="n">CK trả khách</th><th class="n">DS sau CK</th></tr></thead>
+    <tbody>${pending.map(l=>`<tr><td>${esc(custOf(l.customer_id)?.code)}</td><td>${fmtD(l.order_date)}</td><td style="white-space:normal;min-width:180px">${esc(l.item_name)}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td><td>${esc(l.po_number)}</td><td>${fmtD(l.invoice_date)}</td><td>${fmtD(l.paid_date)}</td>
+      <td class="n"><input type="number" step="any" ${canEdit()?"":"disabled"} data-ck="${l.id}" value="${vals[l.id]}" style="width:120px;text-align:right"></td><td class="n">${num(n0(l.amount)-n0(vals[l.id]))}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Không có dòng nào chờ tính</td></tr>`}</tbody></table></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Đã chốt tháng ${f.kmonth.slice(5)}/${f.kmonth.slice(0,4)}</h3>
+    <div class="tw"><table><thead><tr><th>Khách</th><th>Tên hàng</th><th class="n">Thành tiền</th><th class="n">CK đã trả</th><th>Ngày khách TT</th><th></th></tr></thead>
+    <tbody>${done.map(l=>`<tr><td>${esc(custOf(l.customer_id)?.code)}</td><td style="white-space:normal">${esc(l.item_name)}</td><td class="n">${num(l.amount)}</td><td class="n">${num(l.ck_amount)}</td><td>${fmtD(l.paid_date)}</td><td>${canEdit()?`<button class="b" onclick="undoCK(${l.id})">Bỏ chốt</button>`:""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Chưa có</td></tr>`}</tbody>
+    <tfoot><tr><td colspan="2">Tổng</td><td class="n">${num(done.reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(done.reduce((a,l)=>a+n0(l.ck_amount),0))}</td><td colspan="2"></td></tr></tfoot></table></div></div>`;
+  if ($("#k_sale")) $("#k_sale").onchange = e => { f.ksale=e.target.value; f.kcust=""; renderCK(); };
+  $("#k_cust").onchange = e => { f.kcust=e.target.value; renderCK(); };
+  $("#k_month").onchange = e => { f.kmonth=e.target.value||thisMonth(); renderCK(); };
+  $("#main").querySelectorAll("[data-ck]").forEach(i => i.onchange = () => { vals[i.dataset.ck] = Number(i.value)||0; renderCK(); });
+  $("#k_close").onclick = async () => {
+    if (!confirm(`Chốt trả CK tháng ${f.kmonth.slice(5)} cho ${pending.length} dòng?`)) return;
+    const month = f.kmonth+"-01";
+    for (const l of pending) {
+      const { data, error } = await sb.from("order_lines").update({ ck_month:month, ck_amount:n0(vals[l.id]) }).eq("id",l.id).select().single();
+      if (error) { toast(error.message); break; }
+      S.lines = S.lines.map(x=>x.id===l.id?data:x); delete vals[l.id];
+    }
+    toast("Đã chốt"); renderCK();
+  };
+}
+async function undoCK(id){
+  const { data, error } = await sb.from("order_lines").update({ ck_month:null, ck_amount:null }).eq("id",id).select().single();
+  if (error) return toast(error.message);
+  S.lines = S.lines.map(x=>x.id===id?data:x); renderCK();
+}
+function exportCK(){
+  const { pending, done, vals } = S._ck, f=S.filters;
+  const row = (l, ck) => ({"Khách":custOf(l.customer_id)?.code, "Ngày nhận":fmtD(l.order_date), "Tên hàng":l.item_name, "ĐVT":l.unit, "SL":l.qty, "Giá bán":l.price, "Thành tiền":l.amount, "Số PO":l.po_number, "Ngày xuất HĐ":fmtD(l.invoice_date), "Ngày khách TT":fmtD(l.paid_date), "CK trả khách":ck, "DS sau CK":n0(l.amount)-n0(ck)});
+  downloadXlsx([["Chờ chốt", pending.map(l=>row(l, n0(vals[l.id])))],["Đã chốt "+f.kmonth, done.map(l=>row(l, l.ck_amount))]], `tinh-ck-${custOf(Number(f.kcust))?.code||"tat-ca"}-${f.kmonth}.xlsx`);
+}
+
+// ===== Quản trị =====
+function renderAdmin(){
+  $("#main").innerHTML = `
+  <div class="card"><h3 style="margin-top:0">Tài khoản</h3>
+    <div class="bar">
+      <label>Họ tên<input id="u_name"></label>
+      <label>Tên đăng nhập<input id="u_user" autocapitalize="none" placeholder="vd: phuong"></label>
+      <label>Mật khẩu<input id="u_pw" placeholder="tối thiểu 6 ký tự"></label>
+      <label>Vai trò<select id="u_role">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k==="sale"?"selected":""}>${v}</option>`).join("")}</select></label>
+      <button class="b p" id="u_add">Tạo tài khoản</button>
+    </div>
+    <div class="tw"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Đang dùng</th><th></th></tr></thead>
+    <tbody>${S.profiles.map(p=>`<tr><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
+      <td><select data-role="${p.id}" ${p.id===S.me.id?"disabled":""}><option value=""></option>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${p.role===k?"selected":""}>${v}</option>`).join("")}</select></td>
+      <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
+      <td><button class="b" data-pw="${p.id}">Đổi mật khẩu</button></td></tr>`).join("")}</tbody></table></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Sao lưu</h3>
+    <p class="muted">Tải toàn bộ dữ liệu (khách hàng và đơn hàng của tất cả sale) ra Excel. Nên làm mỗi tuần.</p>
+    <button class="b p" onclick="backupAll()">Tải toàn bộ dữ liệu</button>
+  </div>`;
+  $("#u_add").onclick = async () => {
+    const body = { action:"create", full_name:$("#u_name").value, username:$("#u_user").value, password:$("#u_pw").value, role:$("#u_role").value };
+    const { data, error } = await sb.functions.invoke("admin-users",{ body });
+    if (error || data?.error) return toast(data?.error || error.message);
+    toast("Đã tạo tài khoản"); await loadAll(); renderAdmin();
+  };
+  const upd = async (id, patch) => { const { error } = await sb.from("profiles").update(patch).eq("id",id); if (error) toast(error.message); else { toast("Đã lưu"); await loadAll(); } };
+  $("#main").querySelectorAll("[data-name]").forEach(i=>i.onchange=()=>upd(i.dataset.name,{full_name:i.value}));
+  $("#main").querySelectorAll("[data-role]").forEach(i=>i.onchange=()=>upd(i.dataset.role,{role:i.value||null}));
+  $("#main").querySelectorAll("[data-active]").forEach(i=>i.onchange=()=>upd(i.dataset.active,{active:i.checked}));
+  $("#main").querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
+    const pw = prompt("Mật khẩu mới (tối thiểu 6 ký tự):"); if (!pw) return;
+    const { data, error } = await sb.functions.invoke("admin-users",{ body:{action:"set_password", id:b.dataset.pw, password:pw} });
+    toast(error||data?.error ? (data?.error||error.message) : "Đã đổi mật khẩu");
+  });
+}
+async function backupAll(){
+  await loadAll();
+  const cust = S.customers.map(c=>({"Mã KH":c.code,"Tên":c.name,"Sale":userLabel(c.sale_id),"Địa chỉ":c.address,"Người phụ trách":c.contact,"SĐT":c.phone,"Cách tính báo giá":PRICING[c.pricing_type],"%":c.pricing_percent,"Thanh toán":c.payment_terms,"Giao hàng":c.delivery_method,"Ghi chú":c.note}));
+  downloadXlsx([["Khách hàng",cust],["Đơn hàng",S.lines.map(lineToRow)]], `sao-luu-${today()}.xlsx`);
+}
+
+sb.auth.onAuthStateChange((ev) => { if (ev==="SIGNED_OUT") location.reload(); });
+boot();
+</script>
+</body>
+</html>
