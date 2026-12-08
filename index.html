@@ -545,7 +545,7 @@ function renderAdmin(){
     <div class="bar">
       <label>Sale<select id="im_sale"><option value="">-- chọn sale --</option>${S.profiles.filter(p=>p.role==="sale").map(p=>`<option value="${p.id}">${esc(p.full_name)}</option>`).join("")}</select></label>
       <label>File .xlsx<input type="file" id="im_file" accept=".xlsx,.xls"></label>
-      <label>Bỏ dòng của khách (cách nhau dấu phẩy, không bắt buộc)<input id="im_skip" placeholder="vd: KhachA, KhachB" style="min-width:260px"></label>
+      <label>Khách không nhập (đúng tên, cách nhau dấu phẩy; có thể bỏ chọn sau khi đọc)<input id="im_skip" placeholder="vd: Cresyn-Ms.Liên, Sungju" style="min-width:320px"></label>
       <button class="b p" id="im_go">Đọc file</button>
     </div>
     <div id="im_out" class="muted"></div>
@@ -602,9 +602,9 @@ async function importPrepare(){
   if (!saleId || !file) { out.textContent="Chọn sale và file trước."; return; }
   out.textContent="Đang đọc file...";
   const wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true });
-  const thName = findSheet(wb, /^t[ổo]ng h[ợo]p$/i), ckName = findSheet(wb, /^th[ôo]ng tin kh[áa]ch/i);
+  const thName = findSheet(wb, /^t[ổo]ng h[ợo]p$/i) || findSheet(wb, /t[ổo]ng h[ợo]p/i), ckName = findSheet(wb, /th[ôo]ng tin kh[áa]ch/i);
   if (!thName) { out.textContent="Không thấy tab TỔNG HỢP trong file."; return; }
-  const skip = $("#im_skip").value.split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  const skip = $("#im_skip").value.split(/[,\n;]/).map(x=>x.trim()).filter(Boolean);
   // Khách hàng
   const custs = new Map();
   if (ckName) {
@@ -625,7 +625,6 @@ async function importPrepare(){
   rows.slice(4).forEach((r, i) => {
     const custCode = clean(r[2]), item = clean(r[3]);
     if (!custCode && !item) return;
-    if (skip.includes(custCode.toLowerCase())) return;
     const od = toDate(r[0], lastYear);
     if (!od || !item || !custCode) { problems.push(`Dòng ${i+5}: thiếu ngày, khách hoặc tên hàng`); return; }
     lastYear = +od.slice(0,4);
@@ -648,15 +647,29 @@ async function importPrepare(){
     });
   });
   IMPORT = { saleId, custs:[...custs.values()], lines, file:file.name };
-  const amount = lines.reduce((a,l)=>a+l.qty*l.price,0);
+  const groups = new Map();
+  lines.forEach(l => { const g = groups.get(l._cust) || { n:0, amt:0 }; g.n++; g.amt += l.qty*l.price; groups.set(l._cust, g); });
+  const skipSet = new Set(skip.map(x=>x.toLowerCase()));
+  const otherOwner = new Map(S.customers.filter(c=>c.sale_id!==saleId && !isStockCust(c.id)).map(c=>[c.code.trim().toLowerCase(), c.sale_id]));
+  const crow = [...custs.values()].map(c => ({ c, key:c.code.toLowerCase(), g:groups.get(c.code.toLowerCase()) || {n:0,amt:0} })).sort((a,b)=>b.g.amt-a.g.amt);
   const from = lines.reduce((a,l)=>!a||l.order_date<a?l.order_date:a,""), to = lines.reduce((a,l)=>l.order_date>a?l.order_date:a,"");
-  out.innerHTML = `<p>Đọc được <b>${IMPORT.custs.length}</b> khách và <b>${lines.length}</b> dòng hàng (từ ${fmtD(from)} đến ${fmtD(to)}), tổng thành tiền <b>${num(amount)}</b>.</p>
-    ${problems.length?`<details><summary>${problems.length} dòng bị bỏ qua</summary><pre style="white-space:pre-wrap">${esc(problems.slice(0,200).join("\n"))}</pre></details>`:""}
-    <button class="b p" id="im_commit">Nhập vào phần mềm cho ${esc(userLabel(saleId))}</button>`;
+  out.innerHTML = `<p>Đọc được <b>${crow.length}</b> khách và <b>${lines.length}</b> dòng hàng (từ ${fmtD(from)} đến ${fmtD(to)}). Bỏ chọn những khách không thuộc sale này. Khách đã có ở sale khác được bỏ chọn sẵn.</p>
+    ${problems.length?`<details><summary>${problems.length} dòng bị bỏ qua vì thiếu dữ liệu</summary><pre style="white-space:pre-wrap">${esc(problems.slice(0,200).join("\n"))}</pre></details>`:""}
+    <div class="bar"><button class="b" id="im_all">Chọn tất cả</button><button class="b" id="im_none">Bỏ chọn tất cả</button><span id="im_sum" style="margin-left:auto"></span></div>
+    <div class="tw" style="max-height:45vh"><table><thead><tr><th></th><th>Mã khách</th><th>Tên</th><th class="n">Số dòng</th><th class="n">Thành tiền</th></tr></thead><tbody>
+    ${crow.map(r=>`<tr><td><input type="checkbox" data-ik="${esc(r.key)}" ${skipSet.has(r.key)||otherOwner.has(r.key.trim())?"":"checked"}></td><td>${esc(r.c.code)}${otherOwner.has(r.key.trim())?` <span class="tag warn">đang thuộc ${esc(userLabel(otherOwner.get(r.key.trim())))}</span>`:""}</td><td style="white-space:normal">${esc(r.c.name||"")}</td><td class="n">${num(r.g.n)}</td><td class="n">${num(r.g.amt)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p><button class="b p" id="im_commit">Nhập vào phần mềm cho ${esc(userLabel(saleId))}</button></p>`;
+  const boxes = () => [...out.querySelectorAll("[data-ik]")];
+  const sum = () => { const keep = new Set(boxes().filter(b=>b.checked).map(b=>b.dataset.ik)); const ls = lines.filter(l=>keep.has(l._cust));
+    $("#im_sum").innerHTML = `Sẽ nhập <b>${keep.size}</b> khách, <b>${ls.length}</b> dòng, thành tiền <b>${num(ls.reduce((a,l)=>a+l.qty*l.price,0))}</b>`; IMPORT.keep = keep; };
+  boxes().forEach(b=>b.onchange=sum); sum();
+  $("#im_all").onclick = () => { boxes().forEach(b=>b.checked=true); sum(); };
+  $("#im_none").onclick = () => { boxes().forEach(b=>b.checked=false); sum(); };
   $("#im_commit").onclick = importCommit;
 }
 async function importCommit(){
-  const out=$("#im_out"), { saleId, custs, lines } = IMPORT;
+  const out=$("#im_out"), saleId = IMPORT.saleId, custs = IMPORT.custs.filter(c=>IMPORT.keep.has(c.code.toLowerCase())), lines = IMPORT.lines.filter(l=>IMPORT.keep.has(l._cust));
   if (!confirm(`Nhập ${lines.length} dòng cho ${userLabel(saleId)}? Dữ liệu đã nhập từ file trước đó của sale này sẽ được thay thế.`)) return;
   $("#im_commit").disabled = true;
   try {
