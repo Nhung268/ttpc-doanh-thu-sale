@@ -99,7 +99,22 @@ const grossProfit = l => n0(l.amount) - unitCost(l)*n0(l.qty) - n0(l.cost_ship_c
 const lnSell = l => n0(l.amount) ? grossProfit(l)/n0(l.amount) : null;
 const lnBuy = l => unitCost(l)*n0(l.qty) ? grossProfit(l)/(unitCost(l)*n0(l.qty)) : null;
 const pct = v => v===null||!isFinite(v) ? "" : (v*100).toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
-const lnCell = v => v===null||!isFinite(v) ? "<td></td>" : `<td class="n" style="color:${v<0?"var(--bad)":"var(--ok)"}">${pct(v)}</td>`;
+const LN_MIN_SELL = 0.10, LN_MIN_BUY = 0.15;
+const lnCell = (v, min=0) => v===null||!isFinite(v) ? "<td></td>" : `<td class="n" style="${v<min?"color:#fff;background:var(--bad);font-weight:700":"color:var(--ok)"}" title="${v<min?"Dưới mức tối thiểu "+pct(min):""}">${pct(v)}</td>`;
+// Ô số tiền có dấu chấm ngăn cách
+const fmtMoney = v => (v===null||v===undefined||v==="") ? "" : Number(v).toLocaleString("vi-VN",{maximumFractionDigits:2});
+const parseMoney = v => { v=String(v??"").trim().replace(/\./g,"").replace(",","."); return v===""||isNaN(Number(v)) ? null : Number(v); };
+document.addEventListener("input", e => {
+  const el = e.target; if (!el.matches || !el.matches("input[data-money]")) return;
+  const raw = el.value, pos = el.selectionStart ?? raw.length;
+  const digitsRight = raw.slice(pos).replace(/[^\d,]/g,"").length;
+  let clean = raw.replace(/[^\d,]/g,""); const parts = clean.split(","); clean = parts[0] + (parts.length>1 ? ","+parts.slice(1).join("").slice(0,2) : "");
+  const intPart = clean.split(",")[0].replace(/^0+(?=\d)/,""), dec = clean.includes(",") ? ","+clean.split(",")[1] : "";
+  const out = (intPart ? Number(intPart).toLocaleString("vi-VN") : "") + dec;
+  el.value = out;
+  let i = out.length, cnt = 0; while (i>0 && cnt<digitsRight) { i--; if (/[\d,]/.test(out[i])) cnt++; }
+  try { el.setSelectionRange(i,i); } catch(_){}
+}, true);
 const isInvoiced = l => (l.invoice_status||"").toLowerCase().startsWith("đã xuất") || (!!l.invoice_date && !l.invoice_status);
 
 async function callAdmin(body){
@@ -240,7 +255,7 @@ function renderOrders(){
           <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
           <td>${esc(custOf(l.customer_id)?.code)}</td>
           <td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit)}</td>
-          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${lnCell(lnSell(l))}${viewAll()?lnCell(lnBuy(l)):""}
+          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${lnCell(lnSell(l),LN_MIN_SELL)}${viewAll()?lnCell(lnBuy(l),LN_MIN_BUY):""}
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
@@ -277,7 +292,7 @@ function editLine(id){
     if (t==="cust") return `<label>${label} *<select name="${k}">${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
     if (t==="bool") return `<label>${label}<select name="${k}"><option value="false">Chưa</option><option value="true" ${v?"selected":""}>Đã thanh toán</option></select></label>`;
     if (t.startsWith("sel:")) return `<label>${label}<select name="${k}"><option value=""></option>${t.slice(4).split("|").map(o=>`<option ${v===o?"selected":""}>${o}</option>`).join("")}</select></label>`;
-    return `<label>${label}${k==="item_name"||k==="order_date"?" *":""}<input name="${k}" type="${t==="num"?"number":t}" ${t==="num"?'step="any"':""} value="${esc(v??"")}"></label>`;
+    return `<label>${label}${k==="item_name"||k==="order_date"?" *":""}<input name="${k}" ${t==="num"?'type="text" inputmode="decimal" data-money':`type="${t}"`} value="${t==="num"?fmtMoney(v):esc(v??"")}"></label>`;
   };
   const dlg=$("#dlg");
   dlg.innerHTML = `<form method="dialog" id="lf">
@@ -298,7 +313,7 @@ function editLine(id){
     const fd = new FormData($("#lf")), o={};
     LINE_FIELDS.flatMap(g=>g[1]).forEach(([k,,t]) => {
       let v = fd.get(k);
-      if (t==="num") v = v===""?null:Number(v);
+      if (t==="num") v = parseMoney(v);
       else if (t==="bool") v = v==="true";
       else if (t==="cust") v = v?Number(v):null;
       else v = (v||"").trim()||null;
@@ -428,7 +443,8 @@ const COMPANY = {
 };
 // Tính giá 1 dòng (tất cả theo 1 đơn vị)
 const qCpIn = x => (x.cp_in===null || x.cp_in===undefined || x.cp_in==="") ? n0(x.buy)*0.02 : n0(x.cp_in);
-const qCost = x => n0(x.buy) + n0(x.ship_cn) + n0(x.ship_vn) + n0(x.customs) + qCpIn(x);
+const qTax = x => (n0(x.buy) + n0(x.ship_cn)) * n0(x.tax_rate)/100;
+const qCost = x => n0(x.buy) + n0(x.ship_cn) + n0(x.ship_vn) + n0(x.customs) + qTax(x) + qCpIn(x);
 const qRate = x => (x.nb_rate===null||x.nb_rate===undefined||x.nb_rate==="" ? 2 : n0(x.nb_rate))/100 + n0(x.kh_rate)/100;
 const qProfit = x => n0(x.price) - qCost(x) - n0(x.price)*qRate(x) - n0(x.send);
 const qLnSell = x => n0(x.price) ? qProfit(x)/n0(x.price) : null;
@@ -495,12 +511,12 @@ async function editQuote(id){
   const dlg=$("#dlg");
   dlg.style.maxWidth="min(1500px,98vw)";
   dlg.onclose = () => { dlg.style.maxWidth=""; };
-  const NUMF = [["qty","SL"],["buy","Giá mua"],["ship_cn","Vc China"],["ship_vn","Vc VN"],["customs","Hải quan"],["cp_in","CP đầu vào"],["nb_rate","%<br>nội bộ"],["kh_rate","%<br>KH"],["send","Gửi giá"],["ln_target","LN muốn<br>%"],["price","Giá báo"]];
+  const NUMF = [["qty","SL"],["buy","Giá mua"],["ship_cn","Vc China"],["ship_vn","Vc VN"],["customs","Hải quan"],["tax_rate","Thuế<br>NK %"],["cp_in","CP đầu vào"],["nb_rate","%<br>nội bộ"],["kh_rate","%<br>KH"],["send","Gửi giá"],["ln_target","LN muốn<br>%"],["price","Giá báo"]];
   const lineRow = (x,i) => `<tr data-i="${i}">
       <td>${i+1}</td>
       <td><input data-k="name" value="${esc(x.name)}" style="width:190px" placeholder="Tên sản phẩm"></td>
       <td><input data-k="unit" value="${esc(x.unit)}" style="width:50px"></td>
-      ${NUMF.map(([k])=>`<td><input data-k="${k}" type="number" step="any" value="${x[k]??""}" style="width:${["nb_rate","kh_rate","qty","ln_target"].includes(k)?52:(k==="price"?92:82)}px" ${k==="cp_in"?'placeholder="2% giá mua"':""}></td>`).join("")}
+      ${NUMF.map(([k])=>{ const rate=["nb_rate","kh_rate","ln_target","tax_rate"].includes(k), money=!rate; return `<td><input data-k="${k}" ${money?'type="text" inputmode="decimal" data-money':'type="number" step="any"'} value="${money?fmtMoney(x[k]):(x[k]??"")}" style="width:${rate||k==="qty"?52:(k==="price"?96:86)}px" ${k==="cp_in"?'title="Trống = 2% giá mua (khi NCC không có hóa đơn VAT). Có hóa đơn đầu vào thì gõ 0."':""}></td>`; }).join("")}
       <td class="n" data-o="amount"></td><td class="n" data-o="lns"></td>${showBuy?`<td class="n" data-o="lnb"></td>`:""}
     </tr>
     <tr data-i="${i}" class="qdet"><td></td><td colspan="${NUMF.length+5+(showBuy?1:0)}" style="white-space:normal">
@@ -529,7 +545,7 @@ async function editQuote(id){
         <label style="grid-column:span 2">Địa chỉ<input id="qh_addr" value="${esc(q.to_address||"")}"></label>
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
       </div>
-      <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. CP đầu vào để trống = 2% giá mua (nhập 0 nếu có hóa đơn đầu vào). % nội bộ, % KH tính trên giá báo. Gõ <b>LN mong muốn %</b> thì phần mềm tự ra giá báo (làm tròn lên nghìn); hoặc gõ thẳng giá báo để xem LN.</p>
+      <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. Thuế NK % tính trên (giá mua + vc China). CP đầu vào để trống = 2% giá mua, dùng khi NCC không xuất hóa đơn VAT (có hóa đơn đầu vào thì gõ 0). LN/giá bán dưới 10%, LN/giá mua dưới 15% sẽ tô đỏ. % nội bộ, % KH tính trên giá báo. Gõ <b>LN mong muốn %</b> thì phần mềm tự ra giá báo (làm tròn lên nghìn); hoặc gõ thẳng giá báo để xem LN.</p>
       <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN/<br>giá bán</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
       <tbody>${q.lines.map(lineRow).join("")}</tbody>
       <tfoot><tr><td colspan="${NUMF.length+3}">${ro?"":`<button type="button" class="b" id="qadd">+ Thêm dòng</button>`} <span id="qsum"></span></td><td class="n" id="qtot"></td><td class="n" id="qln"></td>${showBuy?`<td class="n" id="qlnb"></td>`:""}</tr></tfoot></table></div>
@@ -553,8 +569,9 @@ async function editQuote(id){
   const calcRow = i => {
     const x=q.lines[i], tr=dlg.querySelector(`#qlines tr[data-i="${i}"]:not(.qdet)`); if(!tr) return;
     tr.querySelector('[data-o="amount"]').textContent = num(n0(x.price)*n0(x.qty));
-    tr.querySelector('[data-o="lns"]').outerHTML = lnCell(qLnSell(x)).replace("<td",'<td data-o="lns"');
-    if (showBuy) tr.querySelector('[data-o="lnb"]').outerHTML = lnCell(qLnBuy(x)).replace("<td",'<td data-o="lnb"');
+    tr.querySelector('[data-o="lns"]').outerHTML = lnCell(qLnSell(x),LN_MIN_SELL).replace("<td",'<td data-o="lns"');
+    if (showBuy) tr.querySelector('[data-o="lnb"]').outerHTML = lnCell(qLnBuy(x),LN_MIN_BUY).replace("<td",'<td data-o="lnb"');
+    const cpEl = tr.querySelector('[data-k="cp_in"]'); cpEl.placeholder = n0(x.buy) ? fmtMoney(Math.round(n0(x.buy)*0.02))+" (2%)" : "2% giá mua";
     const pin = tr.querySelector('[data-k="price"]'), lnS=qLnSell(x);
     pin.style.background = (x.ln_target!==null && x.ln_target!=="" && lnS!==null && lnS*100 < n0(x.ln_target)-0.05) ? "#fee2e2" : "";
     calcTotal();
@@ -562,8 +579,9 @@ async function editQuote(id){
   const calcTotal = () => {
     const sub = qSubtotal(q), prof = q.lines.reduce((a,x)=>a+qProfit(x)*n0(x.qty),0), buy = q.lines.reduce((a,x)=>a+n0(x.buy)*n0(x.qty),0);
     $("#qtot").textContent = num(sub);
-    $("#qln").innerHTML = sub ? pct(prof/sub) : "";
-    if (showBuy) $("#qlnb").innerHTML = buy ? pct(prof/buy) : "";
+    const lnT = (v,min) => v===null ? "" : `<span style="${v<min?"color:#fff;background:var(--bad);padding:2px 6px;border-radius:6px":"color:var(--ok)"}">${pct(v)}</span>`;
+    $("#qln").innerHTML = sub ? lnT(prof/sub,LN_MIN_SELL) : "";
+    if (showBuy) $("#qlnb").innerHTML = buy ? lnT(prof/buy,LN_MIN_BUY) : "";
     const vat = n0($("#qh_vat")?.value ?? q.vat_rate);
     $("#qsum").innerHTML = `Lãi gộp dự kiến: <b>${num(Math.round(prof))}</b>${vat?` · VAT ${vat}%: <b>${num(Math.round(sub*vat/100))}</b> · Tổng có VAT: <b>${num(Math.round(sub*(1+vat/100)))}</b>`:""}`;
   };
@@ -596,11 +614,11 @@ async function editQuote(id){
     tb.oninput = e => {
       const el=e.target, k=el.dataset.k; if(!k) return;
       const i=+el.closest("tr").dataset.i, x=q.lines[i];
-      x[k] = el.type==="number" ? (el.value===""?null:Number(el.value)) : el.value;
+      x[k] = el.dataset.money!==undefined ? parseMoney(el.value) : el.type==="number" ? (el.value===""?null:Number(el.value)) : el.value;
       const tr = dlg.querySelector(`#qlines tr[data-i="${i}"]:not(.qdet)`);
       if (k==="price") { x.ln_target=null; tr.querySelector('[data-k="ln_target"]').value=""; }
-      else if (["buy","ship_cn","ship_vn","customs","cp_in","nb_rate","kh_rate","send","ln_target"].includes(k) && x.ln_target!==null && x.ln_target!=="") {
-        x.price = qPriceFromLn(x); tr.querySelector('[data-k="price"]').value = x.price ?? "";
+      else if (["buy","ship_cn","ship_vn","customs","tax_rate","cp_in","nb_rate","kh_rate","send","ln_target"].includes(k) && x.ln_target!==null && x.ln_target!=="") {
+        x.price = qPriceFromLn(x); tr.querySelector('[data-k="price"]').value = fmtMoney(x.price);
       }
       calcRow(i);
     };
@@ -679,7 +697,7 @@ function convertQuote(id){
       const po = $("#cv_po").value.trim()||null, od = $("#cv_date").value||today();
       const rows = lines.map(x => { const qty=n0(x.qty), amt=Math.round(n0(x.price)*qty); return {
         sale_id:q.sale_id, customer_id:q.customer_id, order_date:od, item_name:x.name.trim(), invoice_name:x.name.trim(), unit:x.unit||null, qty, price:n0(x.price),
-        cost_vn:x.buy, cost_ship_cn:x.ship_cn?Math.round(x.ship_cn*qty):null, cost_ship_vn:x.ship_vn?Math.round(x.ship_vn*qty):null, cost_customs:x.customs?Math.round(x.customs*qty):null,
+        cost_vn:x.buy, cost_ship_cn:x.ship_cn?Math.round(x.ship_cn*qty):null, cost_ship_vn:x.ship_vn?Math.round(x.ship_vn*qty):null, cost_customs:(n0(x.customs)+qTax(x))?Math.round((n0(x.customs)+qTax(x))*qty):null,
         cost_input:Math.round(qCpIn(x)*qty), pct_internal:Math.round(amt*(x.nb_rate===null||x.nb_rate===""||x.nb_rate===undefined?2:n0(x.nb_rate))/100),
         pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):null, send_price:x.send?Math.round(x.send*qty):null,
         supplier_name:x.supplier||null, note:[x.note, "Từ BG "+q.quote_no].filter(Boolean).join(" · "), po_number:po, customer_status:po?"Đã có PO":null,
