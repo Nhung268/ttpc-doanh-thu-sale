@@ -218,6 +218,7 @@ function filteredLines(){
     (!f.inv || (f.inv==="yes" ? isInvoiced(l) : !isInvoiced(l))) &&
     (!f.ent || l.invoice_entity===f.ent) &&
     (!f.paid || (f.paid==="yes" ? l.paid : !l.paid)) &&
+    (!f.nocost || (!unitCost(l) && l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id))) &&
     (!q || [l.item_name,l.invoice_name,l.po_number,l.supplier_name,l.note,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(q)))
   );
 }
@@ -237,6 +238,7 @@ function renderOrders(){
       <label>Bên xuất<select id="f_ent"><option value="">Tất cả</option>${ENTITIES.map(s=>`<option ${f.ent===s?"selected":""}>${s}</option>`).join("")}</select></label>
       <label>Khách đã TT<select id="f_paid"><option value="">Tất cả</option><option value="yes" ${f.paid==="yes"?"selected":""}>Đã thanh toán</option><option value="no" ${f.paid==="no"?"selected":""}>Chưa</option></select></label>
       <label>Tìm<input id="f_q" placeholder="tên hàng, PO, NCC..." value="${esc(f.q||"")}"></label>
+      <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="f_nocost" ${S.filters.nocost?"checked":""}> Thiếu giá nhập</label>
       <button class="b" onclick="S.filters={};S.selected.clear();renderOrders()">Xóa lọc</button>
     </div>
     <div class="bar">
@@ -255,7 +257,7 @@ function renderOrders(){
           <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
           <td>${esc(custOf(l.customer_id)?.code)}</td>
           <td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit)}</td>
-          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${lnCell(lnSell(l),LN_MIN_SELL)}${viewAll()?lnCell(lnBuy(l),LN_MIN_BUY):""}
+          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${!unitCost(l) && l.customer_status!=="Hủy PO" ? `<td colspan="${viewAll()?2:1}"><span class="tag warn">thiếu giá nhập</span></td>` : lnCell(lnSell(l),LN_MIN_SELL)+(viewAll()?lnCell(lnBuy(l),LN_MIN_BUY):"")}
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
@@ -269,6 +271,7 @@ function renderOrders(){
     ${rows.length>1500?`<p class="muted">Đang hiện 1.500 dòng đầu. Hãy lọc thêm để xem hết, hoặc tải Excel.</p>`:""}
   </div>`;
   const bind = (id,key) => { const el=$("#"+id); if(!el) return; el.onchange = () => { S.filters[key]=el.value; if(key==="sale") S.filters.cust=""; S.selected.clear(); renderOrders(); }; };
+  $("#f_nocost").onchange = e => { S.filters.nocost = e.target.checked; S.selected.clear(); renderOrders(); };
   bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_paid","paid");
   const q=$("#f_q"); q.oninput = () => { clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.q=q.value; renderOrders(); const n=$("#f_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },350); };
   $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); renderOrders(); });
