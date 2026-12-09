@@ -535,7 +535,7 @@ async function editQuote(id){
         ${ro?"":`<label class="b" style="cursor:pointer;border:1px solid var(--line);padding:7px 12px;border-radius:8px">+ Ảnh<input type="file" accept="image/*" data-img style="display:none"></label>
         ${x.img?`<button type="button" class="b" data-noimg>Bỏ ảnh</button>`:""}
         <button type="button" class="b d" data-del>Xóa dòng</button>`}
-        <div data-o="hist" style="flex-basis:100%">${histHtml(x)}</div>
+        <div data-o="hist" style="flex-basis:100%"></div>
       </div></td></tr>`;
   const draw = () => {
     dlg.innerHTML = `<form method="dialog" id="qf">
@@ -576,6 +576,7 @@ async function editQuote(id){
     [...dlg.querySelectorAll("#qlines tbody tr:not(.qdet)")].forEach(tr=>calcRow(+tr.dataset.i));
     if (ro || q.locked) dlg.querySelectorAll("input,select,textarea").forEach(e=>{ if (!(q.locked && !ro && e.id==="qh_status")) e.disabled=true; });
     if (q.locked) dlg.querySelectorAll("#qadd,[data-del],[data-noimg],label.b").forEach(e=>e.remove());
+    q.lines.forEach((x,i) => fillHist(dlg.querySelector(`#qlines tr.qdet[data-i="${i}"] [data-o="hist"]`), x));
     wire();
   };
   const calcRow = i => {
@@ -642,7 +643,7 @@ async function editQuote(id){
     tb.addEventListener("focusout", e => {
       const k = e.target.dataset?.k; if (k!=="name" && k!=="code") return;
       const i = +e.target.closest("tr").dataset.i, d = dlg.querySelector(`#qlines tr.qdet[data-i="${i}"] [data-o="hist"]`);
-      if (d) d.innerHTML = histHtml(q.lines[i]);
+      fillHist(d, q.lines[i]);
     });
     tb.onchange = async e => {
       if (!e.target.matches("[data-img]")) return;
@@ -701,7 +702,17 @@ function priceHistory(name, code){
   if (!hits.length && n.length >= 6) hits = S.lines.filter(l => n0(l.price) && !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" && normName(l.item_name).includes(n));
   return hits.sort((a,b)=>(b.order_date||"").localeCompare(a.order_date||"")).slice(0,6);
 }
-const histHtml = x => { const h = priceHistory(x.name, x.code); if (!h.length) return ""; return `<div style="flex-basis:100%;font-size:12px;background:#eef6ff;border-radius:6px;padding:4px 8px"><b>Đã bán trước:</b> ${h.map(l=>`${fmtD(l.order_date)} · ${esc(custOf(l.customer_id)?.code||"")}${viewAll()?" ("+esc(userLabel(l.sale_id))+")":""}: <b>${num(l.price)}</b>${unitCost(l)?` <span class="muted">(nhập ${num(unitCost(l))})</span>`:""}${h.length>1?"":""}`).join(" &nbsp;|&nbsp; ")}</div>`; };
+const _histCache = new Map();
+async function fetchHist(name, code){
+  const key = normName(name)+"|"+(code||"").trim().toLowerCase();
+  if (!(code||"").trim() && normName(name).length < 4) return [];
+  if (_histCache.has(key)) return _histCache.get(key);
+  const { data, error } = await sb.rpc("item_price_history", { p_name:name||"", p_code:code||"" });
+  const rows = error ? priceHistory(name, code).map(l=>({kind:"Đơn", d:l.order_date, customer:custOf(l.customer_id)?.code, sale:userLabel(l.sale_id), price:l.price, ref:l.po_number})) : (data||[]);
+  _histCache.set(key, rows); return rows;
+}
+const histRender = rows => !rows.length ? "" : `<div style="font-size:12px;background:#eef6ff;border-radius:6px;padding:4px 8px"><b>Giá đã báo / đã bán trước:</b> ${rows.map(r=>`${fmtD(r.d)} · ${esc(r.customer||"")} <span class="muted">(${esc((r.sale||"").trim())}, ${esc(r.kind)})</span>: <b>${num(r.price)}</b>`).join(" &nbsp;|&nbsp; ")}</div>`;
+async function fillHist(el, x){ if (!el) return; const rows = await fetchHist(x.name, x.code); el.innerHTML = histRender(rows); }
 function shrinkImage(file, max){
   return new Promise(res => {
     const img = new Image(), url = URL.createObjectURL(file);
