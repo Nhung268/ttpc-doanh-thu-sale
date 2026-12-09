@@ -105,16 +105,11 @@ const lnCell = (v, min=0) => v===null||!isFinite(v) ? "<td></td>" : `<td class="
 // Ô số tiền có dấu chấm ngăn cách
 const fmtMoney = v => (v===null||v===undefined||v==="") ? "" : Number(v).toLocaleString("vi-VN",{maximumFractionDigits:2});
 const parseMoney = v => { v=String(v??"").trim().replace(/\./g,"").replace(",","."); return v===""||isNaN(Number(v)) ? null : Number(v); };
-document.addEventListener("input", e => {
+// Không định dạng lại khi đang gõ (tránh xung đột bộ gõ tiếng Việt làm nhảy số); chỉ thêm dấu chấm khi rời ô
+document.addEventListener("focusout", e => {
   const el = e.target; if (!el.matches || !el.matches("input[data-money]")) return;
-  const raw = el.value, pos = el.selectionStart ?? raw.length;
-  const digitsRight = raw.slice(pos).replace(/[^\d,]/g,"").length;
-  let clean = raw.replace(/[^\d,]/g,""); const parts = clean.split(","); clean = parts[0] + (parts.length>1 ? ","+parts.slice(1).join("").slice(0,2) : "");
-  const intPart = clean.split(",")[0].replace(/^0+(?=\d)/,""), dec = clean.includes(",") ? ","+clean.split(",")[1] : "";
-  const out = (intPart ? Number(intPart).toLocaleString("vi-VN") : "") + dec;
-  el.value = out;
-  let i = out.length, cnt = 0; while (i>0 && cnt<digitsRight) { i--; if (/[\d,]/.test(out[i])) cnt++; }
-  try { el.setSelectionRange(i,i); } catch(_){}
+  const v = parseMoney(el.value); const out = v===null ? (el.value.trim()===""?"":el.value) : fmtMoney(v);
+  if (out !== el.value) el.value = out;
 }, true);
 const isInvoiced = l => (l.invoice_status||"").toLowerCase().startsWith("đã xuất") || (!!l.invoice_date && !l.invoice_status);
 // Doanh số: có HĐ -> ngày xuất HĐ; khách không lấy HĐ -> chỉ khi đã thanh toán, theo ngày khách TT
