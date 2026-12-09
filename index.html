@@ -479,9 +479,9 @@ const custShort = c => (c?.short_code || (c?.code||"").split(/[-–(]/)[0]).norm
 function suggestQuoteNo(q){
   const pre = custShort(custOf(q.customer_id));
   const d = (q.quote_date||today()).replace(/-/g,"").slice(2);
-  const same = (S._quotes||[]).filter(x=>x.id!==q.id && x.customer_id===q.customer_id && x.quote_date===q.quote_date);
+  const same = (S._quotes||[]).filter(x=>x.id!==q.id && x.quote_date===q.quote_date && (x.quote_no||"").toUpperCase().startsWith(pre+"-"+d+"-"));
   const maxNo = same.reduce((a,x)=>{ const m=(x.quote_no||"").match(new RegExp(d+"-(\\d+)")); return Math.max(a, m?Number(m[1]):0); }, 0);
-  return `${pre}-${d}-${String(Math.max(same.length, maxNo)+1).padStart(2,"0")}/BG`;
+  return `${pre}-${d}-${String(Math.max(same.length, maxNo)+1).padStart(2,"0")}TB/BG`;
 }
 const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, note:"", supplier:"", img:null });
 
@@ -583,7 +583,7 @@ async function editQuote(id){
       const wasAuto = !$("#qh_no").value || $("#qh_no").value===q._autoNo;
       readHead(); const c = custOf(q.customer_id); if (!c) return;
       if (wasAuto) { q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; }
-      $("#qh_to").value = c.name || c.code; $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || "";
+      $("#qh_to").value = c.name || c.code; $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || ((c.code||"").match(/-\s*((Ms|Mr|Mrs|Chị|Anh)\.?\s*.+)$/i)?.[1] || "");
       const kh = c.pricing_type==="chiet_khau" ? c.pricing_percent : null;
       if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để chiết khấu ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
         q._kh = kh; q.lines.forEach((x,i)=>{ if (x.kh_rate===null||x.kh_rate===""||x.kh_rate===undefined) { x.kh_rate=kh; if (x.ln_target!==null&&x.ln_target!=="") x.price=qPriceFromLn(x); } });
