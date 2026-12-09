@@ -540,7 +540,7 @@ async function editQuote(id){
         <label>Ngày báo giá<input type="date" id="qh_date" value="${q.quote_date}"></label>
         <label>Số báo giá<span style="display:flex;gap:4px"><input id="qh_no" value="${esc(q.quote_no||"")}" style="flex:1"><button type="button" class="b" id="qh_auto" title="Tự đặt số">Tự đặt</button></span></label>
         <label>Trạng thái<select id="qh_status">${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${q.status===k?"selected":""}>${v}</option>`).join("")}</select></label>
-        <label>VAT trên báo giá<select id="qh_vat">${[0,8,10].map(v=>`<option value="${v}" ${n0(q.vat_rate)===v?"selected":""}>${v?v+"%":"Không ghi (giá chưa VAT)"}</option>`).join("")}</select></label>
+        <label>VAT % trên báo giá (0 = không ghi VAT)<input id="qh_vat" type="number" step="any" min="0" list="vat_list" value="${n0(q.vat_rate)}"><datalist id="vat_list"><option value="0"><option value="5"><option value="8"><option value="10"></datalist></label>
         <label style="grid-column:span 2">Kính gửi<input id="qh_to" value="${esc(q.to_name||"")}"></label>
         <label style="grid-column:span 2">Địa chỉ<input id="qh_addr" value="${esc(q.to_address||"")}"></label>
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
@@ -593,7 +593,7 @@ async function editQuote(id){
     q.terms=$("#qh_terms").value; q.with_stamp=$("#qh_stamp").checked; q.note=$("#qh_note").value.trim()||null;
   };
   const wire = () => {
-    $("#qh_vat").onchange = calcTotal;
+    $("#qh_vat").oninput = calcTotal;
     $("#qh_company").onchange = e => {
       const old = q.company; readHead();
       if (!q.terms.trim() || q.terms===COMPANY[old]?.terms) { q.terms = COMPANY[q.company].terms; $("#qh_terms").value=q.terms; }
