@@ -1111,7 +1111,7 @@ function quoteHtml(q, stamp, missing){
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div>
     <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasImg?"<th>Hình ảnh</th>":""}${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
-    ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc(q.terms)}</div>`:""}
+    ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms)}</div>`:""}
     ${isPC
       ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;font-weight:normal;padding:6px">${stamp?`<img src="${stamp}" class="stamp">`:esc(userLabel(q.sale_id))}</td></tr></table>`
       : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">XÁC NHẬN BÁO GIÁ</div>${stamp?`<img src="${stamp}" class="stamp">`:`<div style="height:100px"></div>`}</div>`}
