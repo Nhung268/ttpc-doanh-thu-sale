@@ -719,10 +719,10 @@ async function printQuote(id){
   w.document.write("<p style='font-family:sans-serif'>Đang tạo báo giá…</p>");
   const q = await getQuote(id); if (!q) { w.close(); return; }
   let stamp = null;
-  if (q.with_stamp) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; if (!stamp) toast("Chưa có ảnh dấu của "+q.company+" (admin tải lên trong Quản trị)"); }
-  w.document.open(); w.document.write(quoteHtml(q, stamp)); w.document.close();
+  if (q.with_stamp) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; }
+  w.document.open(); w.document.write(quoteHtml(q, stamp, q.with_stamp && !stamp)); w.document.close();
 }
-function quoteHtml(q, stamp){
+function quoteHtml(q, stamp, missing){
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-"), dateTxt = `Hà Nội, ngày ${d[2]} tháng ${d[1]} năm ${d[0]}`;
   const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code);
@@ -770,7 +770,7 @@ function quoteHtml(q, stamp){
     .tools{position:fixed;top:8px;right:8px;font-family:sans-serif}
     .tools button{font-size:14px;padding:8px 14px;cursor:pointer}
     @media print{.tools{display:none}}
-  </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div><div class="wrap">
+  </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu đỏ và chữ ký giám đốc</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
     ${head}
     <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
     <div class="dt">${dateTxt}</div>
@@ -784,7 +784,7 @@ function quoteHtml(q, stamp){
     ${isPC
       ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;font-weight:normal">${stamp?`<img src="${stamp}" class="stamp">`:esc(userLabel(q.sale_id))}</td></tr></table>`
       : `<div class="dt" style="margin-top:14px">${dateTxt}</div><table class="sign"><tr><td></td><td>XÁC NHẬN BÁO GIÁ${stamp?`<br><img src="${stamp}" class="stamp" style="margin-top:6px">`:""}</td></tr></table>`}
-  </div><script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+  </div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
 // ===== Doanh thu =====
