@@ -535,6 +535,7 @@ async function editQuote(id){
         ${ro?"":`<label class="b" style="cursor:pointer;border:1px solid var(--line);padding:7px 12px;border-radius:8px">+ Ảnh<input type="file" accept="image/*" data-img style="display:none"></label>
         ${x.img?`<button type="button" class="b" data-noimg>Bỏ ảnh</button>`:""}
         <button type="button" class="b d" data-del>Xóa dòng</button>`}
+        <div data-o="hist" style="flex-basis:100%">${histHtml(x)}</div>
       </div></td></tr>`;
   const draw = () => {
     dlg.innerHTML = `<form method="dialog" id="qf">
@@ -638,6 +639,11 @@ async function editQuote(id){
       if (e.target.matches("[data-del]")) { if (q.lines.length===1 || confirm("Xóa dòng này?")) { readHead(); q.lines.splice(i,1); if(!q.lines.length) q.lines.push(blankQLine(q)); draw(); } }
       if (e.target.matches("[data-noimg]")) { readHead(); q.lines[i].img=null; draw(); }
     };
+    tb.addEventListener("focusout", e => {
+      const k = e.target.dataset?.k; if (k!=="name" && k!=="code") return;
+      const i = +e.target.closest("tr").dataset.i, d = dlg.querySelector(`#qlines tr.qdet[data-i="${i}"] [data-o="hist"]`);
+      if (d) d.innerHTML = histHtml(q.lines[i]);
+    });
     tb.onchange = async e => {
       if (!e.target.matches("[data-img]")) return;
       const i=+e.target.closest("tr").dataset.i, file=e.target.files[0]; if(!file) return;
@@ -687,6 +693,15 @@ async function editQuote(id){
   };
   draw();
 }
+const normName = v => (v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/[^a-z0-9]/g,"");
+function priceHistory(name, code){
+  const n = normName(name), c = (code||"").trim().toLowerCase();
+  if (!c && n.length < 4) return [];
+  let hits = S.lines.filter(l => n0(l.price) && !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" && ((c && (l.item_code||"").trim().toLowerCase()===c) || (n && normName(l.item_name)===n)));
+  if (!hits.length && n.length >= 6) hits = S.lines.filter(l => n0(l.price) && !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" && normName(l.item_name).includes(n));
+  return hits.sort((a,b)=>(b.order_date||"").localeCompare(a.order_date||"")).slice(0,6);
+}
+const histHtml = x => { const h = priceHistory(x.name, x.code); if (!h.length) return ""; return `<div style="flex-basis:100%;font-size:12px;background:#eef6ff;border-radius:6px;padding:4px 8px"><b>Đã bán trước:</b> ${h.map(l=>`${fmtD(l.order_date)} · ${esc(custOf(l.customer_id)?.code||"")}${viewAll()?" ("+esc(userLabel(l.sale_id))+")":""}: <b>${num(l.price)}</b>${unitCost(l)?` <span class="muted">(nhập ${num(unitCost(l))})</span>`:""}${h.length>1?"":""}`).join(" &nbsp;|&nbsp; ")}</div>`; };
 function shrinkImage(file, max){
   return new Promise(res => {
     const img = new Image(), url = URL.createObjectURL(file);
