@@ -948,11 +948,11 @@ const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv",
 function acctBase(){
   const f = S.filters;
   return S.lines.filter(l => !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" &&
-    (!f.asale || l.sale_id===f.asale) && (!f.acust || String(l.customer_id)===f.acust) && (!f.aent || (l.invoice_entity||"")===f.aent) &&
+    (!f.asale || l.sale_id===f.asale) && (!f.acust || String(l.customer_id)===f.acust) && (!f.aent || (l.invoice_entity||"")===f.aent || (!l.invoice_entity && !isInvoiced(l))) &&
     (!f.aq || [l.item_name,l.invoice_name,l.po_number,l.invoice_no,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(f.aq.toLowerCase()))));
 }
 function renderAcct(){
-  const f = S.filters; f.atab = f.atab || "cho"; if (f.amonth===undefined) f.amonth = thisMonth();
+  const f = S.filters; f.atab = f.atab || "cho"; if (f.amonth===undefined) f.amonth = thisMonth(); if (f.aent===undefined) f.aent = S.profile?.entity || "";
   const base = acctBase();
   let rows, cols, actions = "", extraBar = "";
   const sel = S._asel = S._asel || new Set();
@@ -1223,9 +1223,10 @@ function renderAdmin(){
       <label>Vai trò<select id="u_role">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k==="sale"?"selected":""}>${v}</option>`).join("")}</select></label>
       <button class="b p" id="u_add">Tạo tài khoản</button>
     </div>
-    <div class="tw"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Đang dùng</th><th></th></tr></thead>
+    <div class="tw"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
     <tbody>${S.profiles.map(p=>`<tr><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
       <td><select data-role="${p.id}" ${p.id===S.me.id?"disabled":""}><option value=""></option>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${p.role===k?"selected":""}>${v}</option>`).join("")}</select></td>
+      <td>${p.role==="ketoan"?`<select data-entity="${p.id}"><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${p.entity===e?"selected":""}>${e}</option>`).join("")}</select>`:""}</td>
       <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
       <td><button class="b" data-pw="${p.id}">Đổi mật khẩu</button></td></tr>`).join("")}</tbody></table></div>
   </div>
@@ -1266,6 +1267,7 @@ function renderAdmin(){
   const upd = async (id, patch) => { const { error } = await sb.from("profiles").update(patch).eq("id",id); if (error) toast(error.message); else { toast("Đã lưu"); await loadAll(); } };
   $("#main").querySelectorAll("[data-name]").forEach(i=>i.onchange=()=>upd(i.dataset.name,{full_name:i.value}));
   $("#main").querySelectorAll("[data-role]").forEach(i=>i.onchange=()=>upd(i.dataset.role,{role:i.value||null}));
+  $("#main").querySelectorAll("[data-entity]").forEach(i=>i.onchange=()=>upd(i.dataset.entity,{entity:i.value||null}));
   $("#main").querySelectorAll("[data-active]").forEach(i=>i.onchange=()=>upd(i.dataset.active,{active:i.checked}));
   $("#main").querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
     const pw = prompt("Mật khẩu mới (tối thiểu 6 ký tự):"); if (!pw) return;
