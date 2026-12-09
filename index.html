@@ -694,6 +694,83 @@ function suggestQuoteNo(q){
 }
 const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, note:"", delivery:"", supplier:"", img:null });
 
+
+// ===== Nhập danh sách hàng từ Excel vào phiếu tính giá =====
+const QIMP_FIELDS = [["name","Tên hàng *",/t[êe]n|description|item|product|h[àa]ng h[óo]a|name/i],["code","Mã hàng",/m[ãa]|code|model|p\/?n|part/i],["spec","Thông số",/th[ôo]ng s[ốo]|spec|quy c[áa]ch/i],["unit","ĐVT",/đvt|dvt|unit|đơn v[ịi]/i],["qty","Số lượng",/s[ốo] l[ưu][ợo]ng|sl|q'?ty|quantity/i],["buy","Giá mua",/gi[áa] mua|gi[áa] nh[ậa]p|cost/i],["note","Ghi chú",/ghi ch[úu]|note|remark/i]];
+function subDialog(html, wide){
+  let d = $("#dlg2"); if (!d) { d = document.createElement("dialog"); d.id = "dlg2"; document.body.appendChild(d); }
+  d.style.maxWidth = wide || "720px"; d.innerHTML = html; d.showModal(); return d;
+}
+function quoteImportExcel(q, done){
+  const d = subDialog(`<form method="dialog"><div class="dh"><b>Nhập danh sách hàng từ Excel</b><button class="b" value="c">✕</button></div>
+    <div class="db"><p class="muted">Chọn file khách gửi (.xlsx, .xls, .csv). Phần mềm tự đoán cột Tên hàng, Mã, ĐVT, Số lượng; chị kiểm tra lại rồi bấm Nhập.</p>
+    <input type="file" id="qi_file" accept=".xlsx,.xls,.csv"><div id="qi_out"></div><div class="err" id="qi_err"></div></div>
+    <div class="df"><button type="button" class="b p" id="qi_ok" disabled>Nhập vào phiếu</button></div></form>`, "900px");
+  let rows = [], wb = null;
+  const norm = v => String(v??"").replace(/\s+/g," ").trim();
+  const guess = () => {
+    const sheet = $("#qi_sheet").value; rows = XLSX.utils.sheet_to_json(wb.Sheets[sheet], { header:1, raw:true, defval:"", blankrows:true });
+    let hi = 0, best = -1;
+    rows.slice(0,15).forEach((r,i) => { const sc = QIMP_FIELDS.filter(([,,re]) => r.some(c => re.test(norm(c)) && norm(c).length<40)).length; if (sc>best) { best=sc; hi=i; } });
+    $("#qi_head").value = hi+1; render();
+  };
+  const render = () => {
+    const hi = Math.max(1, +$("#qi_head").value||1)-1, head = rows[hi]||[], ncol = Math.max(...rows.map(r=>r.length),1);
+    const colName = c => `${String.fromCharCode(65+c)}${norm(head[c])?": "+norm(head[c]).slice(0,25):""}`;
+    const pick = {}; QIMP_FIELDS.forEach(([k,,re]) => { const used = Object.values(pick); const c = head.findIndex((h,i)=>!used.includes(i) && re.test(norm(h)) && norm(h).length<40); pick[k] = c; });
+    $("#qi_map").innerHTML = QIMP_FIELDS.map(([k,l]) => `<label>${l}<select data-map="${k}"><option value="-1">(không có)</option>${Array.from({length:ncol},(_,c)=>`<option value="${c}" ${pick[k]===c?"selected":""}>${esc(colName(c))}</option>`).join("")}</select></label>`).join("");
+    const prev = rows.slice(hi+1).filter(r => r.some(c => norm(c)!=="")).slice(0,5);
+    $("#qi_prev").innerHTML = `<table><tbody>${prev.map(r=>`<tr>${Array.from({length:Math.min(ncol,10)},(_,c)=>`<td>${esc(norm(r[c]).slice(0,40))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    $("#qi_cnt").textContent = `${rows.slice(hi+1).filter(r => r.some(c => norm(c)!=="")).length} dòng dữ liệu dưới dòng tiêu đề (dòng ${hi+1} trong Excel).`;
+    $("#qi_ok").disabled = false;
+  };
+  $("#qi_file").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { wb = XLSX.read(await f.arrayBuffer(), { type:"array" }); } catch(err) { $("#qi_err").textContent = "Không đọc được file: "+err.message; return; }
+    $("#qi_out").innerHTML = `<div class="g" style="margin-top:10px"><label>Sheet<select id="qi_sheet">${wb.SheetNames.map(n=>`<option>${esc(n)}</option>`).join("")}</select></label><label>Dòng tiêu đề số<input id="qi_head" type="number" min="1" value="1"></label></div>
+      <div class="g" id="qi_map" style="margin-top:8px"></div><p class="muted" id="qi_cnt"></p><div class="tw" id="qi_prev" style="max-height:180px"></div>
+      <label style="flex-direction:row;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="qi_replace" checked> Bỏ các dòng trống đang có trong phiếu</label>`;
+    $("#qi_sheet").onchange = guess; $("#qi_head").onchange = render; guess();
+  };
+  $("#qi_ok").onclick = () => {
+    const hi = Math.max(1, +$("#qi_head").value||1)-1, map = {};
+    d.querySelectorAll("[data-map]").forEach(s => map[s.dataset.map] = +s.value);
+    if (map.name < 0) { $("#qi_err").textContent = "Chọn cột Tên hàng."; return; }
+    const num = v => { if (typeof v==="number") return v; const t = norm(v).replace(/[^\d.,-]/g,""); if (!t) return null; const x = /^-?\d{1,3}([.,]\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g,"")) : Number(t.replace(/\.(?=.*[.,])/g,"").replace(",",".")); return isNaN(x)?null:x; };
+    const last = q.lines.filter(x=>norm(x.name)).slice(-1)[0] || q.lines[0] || {};
+    const add = rows.slice(hi+1).map(r => {
+      const get = k => map[k]>=0 ? r[map[k]] : "";
+      const name = norm(get("name")); if (!name) return null;
+      const x = blankQLine(q);
+      Object.assign(x, { name, code:norm(get("code")), spec:norm(get("spec")), note:norm(get("note")) });
+      if (norm(get("unit"))) x.unit = norm(get("unit"));
+      const qt = num(get("qty")); if (qt) x.qty = qt;
+      const b = num(get("buy")); if (b) x.buy = b;
+      if (last.kh_rate!=null && last.kh_rate!=="") x.kh_rate = last.kh_rate;
+      if (last.nb_rate!=null && last.nb_rate!=="") x.nb_rate = last.nb_rate;
+      return x;
+    }).filter(Boolean);
+    if (!add.length) { $("#qi_err").textContent = "Không có dòng nào có tên hàng."; return; }
+    if ($("#qi_replace").checked) q.lines = q.lines.filter(x => norm(x.name) || n0(x.buy) || n0(x.price));
+    q.lines.push(...add); d.close(); toast(`Đã nhập ${add.length} dòng. Điền giá mua, chi phí rồi dùng "Điền nhanh mọi dòng" để tính giá.`); done();
+  };
+}
+function quoteBulkFill(q, done){
+  const F = [["nb_rate","% nội bộ"],["kh_rate","% KH"],["tax_rate","Thuế NK %"],["ln_target","LN mong muốn %"],["delivery","Giao hàng (thời gian)"]];
+  const d = subDialog(`<form method="dialog"><div class="dh"><b>Điền nhanh cho mọi dòng</b><button class="b" value="c">✕</button></div>
+    <div class="db"><p class="muted">Ô nào để trống thì giữ nguyên. Có LN mong muốn % thì giá báo của các dòng đã có giá mua sẽ tự tính lại.</p>
+    <div class="g">${F.map(([k,l])=>`<label>${l}<input data-bf="${k}" ${k==="delivery"?"":'type="number" step="any"'}></label>`).join("")}</div>
+    <label style="flex-direction:row;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="bf_empty"> Chỉ điền vào dòng đang trống ô đó</label></div>
+    <div class="df"><button type="button" class="b p" id="bf_ok">Áp dụng cho ${q.lines.length} dòng</button></div></form>`, "560px");
+  $("#bf_ok").onclick = () => {
+    const onlyEmpty = $("#bf_empty").checked; let n = 0;
+    d.querySelectorAll("[data-bf]").forEach(i => { const v = i.value.trim(); if (v==="") return; const k = i.dataset.bf;
+      q.lines.forEach(x => { if (onlyEmpty && x[k]!=null && x[k]!=="") return; x[k] = k==="delivery" ? v : Number(v); n++; }); });
+    q.lines.forEach(x => { if (x.ln_target!=null && x.ln_target!=="" && n0(x.buy)) x.price = qPriceFromLn(x); });
+    d.close(); toast(n ? "Đã điền" : "Chưa nhập ô nào"); done();
+  };
+}
+
 async function editQuote(id){
   let q;
   if (id) { q = await getQuote(id); if (!q) return; }
@@ -744,7 +821,7 @@ async function editQuote(id){
       <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. Thuế NK % tính trên (giá mua + vc China). CP đầu vào để trống = 2% giá mua, dùng khi NCC không xuất hóa đơn VAT (có hóa đơn đầu vào thì gõ 0). LN/giá bán dưới 10%, LN/giá mua dưới 15% sẽ tô đỏ. % nội bộ, % KH tính trên giá báo. Gõ <b>LN mong muốn %</b> thì phần mềm tự ra giá báo (làm tròn lên nghìn); hoặc gõ thẳng giá báo để xem LN.</p>
       <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN/<br>giá bán</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
       <tbody>${q.lines.map(lineRow).join("")}</tbody>
-      <tfoot><tr><td colspan="${NUMF.length+3}">${ro?"":`<button type="button" class="b" id="qadd">+ Thêm dòng</button>`} <span id="qsum"></span></td><td class="n" id="qtot"></td><td class="n" id="qln"></td>${showBuy?`<td class="n" id="qlnb"></td>`:""}</tr></tfoot></table></div>
+      <tfoot><tr><td colspan="${NUMF.length+3}">${ro?"":`<button type="button" class="b" id="qadd">+ Thêm dòng</button> <button type="button" class="b" id="qimp">Nhập từ Excel</button> <button type="button" class="b" id="qbulk">Điền nhanh mọi dòng</button>`} <span id="qsum"></span></td><td class="n" id="qtot"></td><td class="n" id="qln"></td>${showBuy?`<td class="n" id="qlnb"></td>`:""}</tr></tfoot></table></div>
       <div class="g" style="margin-top:10px">
         <label style="grid-column:span 2">Điều khoản (in trên báo giá)<textarea id="qh_terms" rows="6">${esc(q.terms||"")}</textarea></label>
         <label style="grid-column:span 2">Ghi chú nội bộ (không in)<textarea id="qh_note" rows="6">${esc(q.note||"")}</textarea></label>
@@ -839,6 +916,8 @@ async function editQuote(id){
       q.lines[i].img = await shrinkImage(file, 480); readHead(); draw();
     };
     $("#qadd") && ($("#qadd").onclick = () => { readHead(); const last=q.lines[q.lines.length-1]; const nl=blankQLine(q); if(last){ nl.kh_rate=last.kh_rate; nl.nb_rate=last.nb_rate; nl.ln_target=last.ln_target; } q.lines.push(nl); draw(); const ins=dlg.querySelectorAll('#qlines [data-k="name"]'); ins[ins.length-1].focus(); });
+    $("#qimp") && ($("#qimp").onclick = () => { readHead(); quoteImportExcel(q, () => draw()); });
+    $("#qbulk") && ($("#qbulk").onclick = () => { readHead(); quoteBulkFill(q, () => draw()); });
     $("#qsave") && ($("#qsave").onclick = () => save());
     $("#qcopy") && ($("#qcopy").onclick = () => { dlg.close(); copyQuote(q.id); });
     $("#qunlock") && ($("#qunlock").onclick = async () => {
