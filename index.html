@@ -454,7 +454,7 @@ const qSubtotal = q => (q.lines||[]).reduce((a,x)=>a+n0(x.price)*n0(x.qty),0);
 const vndWords = v => Number(v||0).toLocaleString("vi-VN");
 
 async function loadQuotes(){
-  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,approval_requested,approved_at,approved_by").order("quote_date",{ascending:false}).order("id",{ascending:false});
+  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp").order("quote_date",{ascending:false}).order("id",{ascending:false});
   if (error) { toast("Lỗi tải báo giá: "+error.message); return []; }
   return data;
 }
@@ -463,14 +463,14 @@ async function renderQuotes(){
   if (!S._quotes) { $("#main").innerHTML = `<div class="card muted">Đang tải báo giá…</div>`; S._quotes = await loadQuotes(); }
   const rows = S._quotes.filter(q =>
     (!f.qsale || q.sale_id===f.qsale) && (!f.qcust || String(q.customer_id)===f.qcust) &&
-    (!f.qcomp || q.company===f.qcomp) && (!f.qstatus || (f.qstatus==="_wait" ? (q.approval_requested && !q.approved_at) : f.qstatus==="_ok" ? !!q.approved_at : q.status===f.qstatus)) && (!f.qmonth || ym(q.quote_date)===f.qmonth) &&
+    (!f.qcomp || q.company===f.qcomp) && (!f.qstatus || q.status===f.qstatus) && (!f.qmonth || ym(q.quote_date)===f.qmonth) &&
     (!f.qq || ((q.quote_no||"")+" "+(q.to_name||"")+" "+(custOf(q.customer_id)?.code||"")).toLowerCase().includes(f.qq.toLowerCase())));
   $("#main").innerHTML = `<div class="card">
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="q_sale">${saleOptions(f.qsale)}</select></label>`:""}
       <label>Khách<select id="q_cust">${custOptions(f.qcust, viewAll()?f.qsale:S.me.id)}</select></label>
       <label>Công ty<select id="q_comp"><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.qcomp===e?"selected":""}>${e}</option>`).join("")}</select></label>
-      <label>Trạng thái<select id="q_status"><option value="">Tất cả</option><option value="_wait" ${f.qstatus==="_wait"?"selected":""}>Chờ duyệt dấu</option><option value="_ok" ${f.qstatus==="_ok"?"selected":""}>Đã duyệt dấu</option>${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${f.qstatus===k?"selected":""}>${v}</option>`).join("")}</select></label>
+      <label>Trạng thái<select id="q_status"><option value="">Tất cả</option>${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${f.qstatus===k?"selected":""}>${v}</option>`).join("")}</select></label>
       <label>Tháng<input type="month" id="q_month" value="${f.qmonth||""}"></label>
       <label>Tìm<input id="q_q" value="${esc(f.qq||"")}" placeholder="số BG, khách"></label>
       ${canEdit()?`<button class="b p" onclick="editQuote()">+ Tạo phiếu tính giá</button>`:""}
@@ -479,7 +479,7 @@ async function renderQuotes(){
     <tbody>${rows.map(q=>`<tr><td>${fmtD(q.quote_date)}</td><td><b>${esc(q.quote_no||"(chưa có số)")}</b></td>
       <td style="white-space:normal">${esc(custOf(q.customer_id)?.code||"")}${q.to_name?` <span class="muted">· ${esc(q.to_name)}</span>`:""}</td>
       ${viewAll()?`<td>${esc(userLabel(q.sale_id))}</td>`:""}<td>${esc(q.company)}</td><td class="n">${num(q.total)}</td>
-      <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.approved_at?`<span class="tag ok">✓ Đã duyệt dấu</span>`:q.approval_requested?`<span class="tag warn">Chờ duyệt dấu</span>`:""}</td>
+      <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.with_stamp?`<span class="tag bad">Có dấu</span>`:""}</td>
       <td><button class="b" onclick="editQuote(${q.id})">Mở</button> <button class="b" onclick="printQuote(${q.id})">In / PDF</button>
         ${canEdit()?`<button class="b" onclick="copyQuote(${q.id})">Nhân bản</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Chưa có báo giá.</td></tr>`}</tbody></table></div></div>`;
   const bind = (id,key) => { const el=$("#"+id); if(el) el.onchange = () => { f[key]=el.value; if(key==="qsale") f.qcust=""; renderQuotes(); }; };
@@ -544,6 +544,7 @@ async function editQuote(id){
         <label style="grid-column:span 2">Kính gửi<input id="qh_to" value="${esc(q.to_name||"")}"></label>
         <label style="grid-column:span 2">Địa chỉ<input id="qh_addr" value="${esc(q.to_address||"")}"></label>
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px"><input type="checkbox" id="qh_stamp" ${q.with_stamp?"checked":""}> In có dấu đỏ + chữ ký giám đốc</label>
       </div>
       <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. Thuế NK % tính trên (giá mua + vc China). CP đầu vào để trống = 2% giá mua, dùng khi NCC không xuất hóa đơn VAT (có hóa đơn đầu vào thì gõ 0). LN/giá bán dưới 10%, LN/giá mua dưới 15% sẽ tô đỏ. % nội bộ, % KH tính trên giá báo. Gõ <b>LN mong muốn %</b> thì phần mềm tự ra giá báo (làm tròn lên nghìn); hoặc gõ thẳng giá báo để xem LN.</p>
       <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN/<br>giá bán</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
@@ -557,9 +558,6 @@ async function editQuote(id){
     </div>
     <div class="df" style="flex-wrap:wrap">
       ${id&&!ro?`<button type="button" class="b d" id="qdel" style="margin-right:auto">Xóa</button>`:""}
-      ${id?`<span class="muted" style="align-self:center;${ro?"margin-right:auto":""}">${q.approved_at?`<span class="tag ok">✓ Đã duyệt dấu · ${esc(userLabel(q.approved_by))} · ${fmtD(q.approved_at.slice(0,10))}</span>`:q.approval_requested?`<span class="tag warn">Đang chờ admin/sếp duyệt dấu</span>`:`<span class="tag">Chưa duyệt dấu: in ra không có dấu</span>`}</span>`:""}
-      ${viewAll()&&id?(q.approved_at?`<button type="button" class="b" id="qunapp">Bỏ duyệt</button>`:`<button type="button" class="b p" id="qapp" style="background:var(--ok);border-color:var(--ok)">Duyệt (cho in có dấu)</button>`):""}
-      ${!ro&&!viewAll()&&!q.approved_at&&!q.approval_requested?`<button type="button" class="b" id="qreq">Gửi duyệt dấu</button>`:""}
       ${id?`<button type="button" class="b" id="qprint">In / PDF</button>`:""}
       ${!ro&&q.status!=="chot"?`<button type="button" class="b" id="qconv">Chuyển thành đơn hàng</button>`:""}
       ${!ro?`<button type="button" class="b p" id="qsave">Lưu</button>`:""}
@@ -592,7 +590,7 @@ async function editQuote(id){
     q.company=$("#qh_company").value; q.customer_id=$("#qh_cust").value?Number($("#qh_cust").value):null; q.quote_date=$("#qh_date").value||today();
     q.quote_no=$("#qh_no").value.trim()||null; q.status=$("#qh_status").value; q.vat_rate=n0($("#qh_vat").value);
     q.to_name=$("#qh_to").value.trim()||null; q.to_address=$("#qh_addr").value.trim()||null; q.to_contact=$("#qh_contact").value.trim()||null;
-    q.terms=$("#qh_terms").value; q.note=$("#qh_note").value.trim()||null;
+    q.terms=$("#qh_terms").value; q.with_stamp=$("#qh_stamp").checked; q.note=$("#qh_note").value.trim()||null;
   };
   const wire = () => {
     $("#qh_vat").onchange = calcTotal;
@@ -637,22 +635,7 @@ async function editQuote(id){
     };
     $("#qadd") && ($("#qadd").onclick = () => { readHead(); const last=q.lines[q.lines.length-1]; const nl=blankQLine(q); if(last){ nl.kh_rate=last.kh_rate; nl.nb_rate=last.nb_rate; nl.ln_target=last.ln_target; } q.lines.push(nl); draw(); const ins=dlg.querySelectorAll('#qlines [data-k="name"]'); ins[ins.length-1].focus(); });
     $("#qsave") && ($("#qsave").onclick = () => save());
-    const approve = async ok => {
-      if (!ro) { const sv = await save(true); if (!sv) return; }
-      const { data, error } = await sb.rpc("quote_approve", { qid:q.id, ok });
-      if (error) { $("#qerr").textContent = error.message; return; }
-      Object.assign(q, data); const b = S._quotes.find(x=>x.id===q.id); if (b) Object.assign(b, { approved_at:data.approved_at, approved_by:data.approved_by, approval_requested:data.approval_requested });
-      toast(ok ? "Đã duyệt, báo giá in ra sẽ có dấu" : "Đã bỏ duyệt"); draw();
-    };
-    $("#qapp") && ($("#qapp").onclick = () => approve(true));
-    $("#qunapp") && ($("#qunapp").onclick = () => approve(false));
-    $("#qreq") && ($("#qreq").onclick = async () => {
-      const sv = await save(true); if (!sv) return;
-      const { error } = await sb.from("quotes").update({ approval_requested:true }).eq("id",q.id);
-      if (error) { $("#qerr").textContent = error.message; return; }
-      q.approval_requested = true; const b = S._quotes.find(x=>x.id===q.id); if (b) b.approval_requested = true;
-      toast("Đã gửi admin/sếp duyệt"); draw();
-    });
+
     $("#qprint") && ($("#qprint").onclick = async () => { if (!ro) { const ok = await save(true); if(!ok) return; } printQuote(q.id); });
     $("#qconv") && ($("#qconv").onclick = async () => { const ok = await save(true); if (ok) convertQuote(q.id); });
     $("#qdel") && ($("#qdel").onclick = async () => {
@@ -667,7 +650,7 @@ async function editQuote(id){
     q.lines = q.lines.filter((x,i)=>x.name.trim() || n0(x.price) || n0(x.buy) || i===0);
     if (!q.quote_no) q.quote_no = suggestQuoteNo(q);
     const o = { customer_id:q.customer_id, company:q.company, quote_no:q.quote_no, quote_date:q.quote_date, status:q.status, vat_rate:q.vat_rate,
-      to_name:q.to_name, to_address:q.to_address, to_contact:q.to_contact, terms:q.terms, note:q.note, lines:q.lines, total:Math.round(qSubtotal(q)) };
+      to_name:q.to_name, to_address:q.to_address, to_contact:q.to_contact, terms:q.terms, note:q.note, lines:q.lines, with_stamp:!!q.with_stamp, total:Math.round(qSubtotal(q)) };
     if (!q.id) o.sale_id = isAdmin() ? (custOf(q.customer_id)?.sale_id || S.me.id) : S.me.id;
     const { data, error } = q.id ? await sb.from("quotes").update(o).eq("id",q.id).select().single() : await sb.from("quotes").insert(o).select().single();
     if (error) { $("#qerr").textContent = error.message; return false; }
@@ -736,7 +719,7 @@ async function printQuote(id){
   w.document.write("<p style='font-family:sans-serif'>Đang tạo báo giá…</p>");
   const q = await getQuote(id); if (!q) { w.close(); return; }
   let stamp = null;
-  if (q.approved_at) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; }
+  if (q.with_stamp) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; if (!stamp) toast("Chưa có ảnh dấu của "+q.company+" (admin tải lên trong Quản trị)"); }
   w.document.open(); w.document.write(quoteHtml(q, stamp)); w.document.close();
 }
 function quoteHtml(q, stamp){
@@ -958,8 +941,8 @@ function renderAdmin(){
     </div>
     <div id="im_out" class="muted"></div>
   </div>
-  <div class="card"><h3 style="margin-top:0">Dấu đỏ và chữ ký giám đốc (in trên báo giá đã duyệt)</h3>
-    <p class="muted">Ảnh nền trong suốt (PNG), gồm dấu + chữ ký + tên giám đốc. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá đã được admin/sếp duyệt.</p>
+  <div class="card"><h3 style="margin-top:0">Dấu đỏ và chữ ký giám đốc (in khi sale tích "In có dấu")</h3>
+    <p class="muted">Ảnh nền trong suốt (PNG), gồm dấu + chữ ký + tên giám đốc. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
     <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/png,image/webp" data-stamp="${e}"></label>`).join("")}</div>
   </div>
   <div class="card"><h3 style="margin-top:0">Sao lưu</h3>
