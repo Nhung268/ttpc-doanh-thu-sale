@@ -756,7 +756,7 @@ function quoteImportExcel(q, done){
   };
 }
 function quoteBulkFill(q, done){
-  const F = [["nb_rate","% nội bộ"],["kh_rate","% KH"],["tax_rate","Thuế NK %"],["ln_target","LN mong muốn %"],["delivery","Giao hàng (thời gian)"]];
+  const F = [["cp_in","CP đầu vào (0 = NCC có HĐ VAT)"],["nb_rate","% nội bộ"],["kh_rate","% KH"],["tax_rate","Thuế NK %"],["ln_target","LN mong muốn %"],["delivery","Giao hàng (thời gian)"]];
   const d = subDialog(`<form method="dialog"><div class="dh"><b>Điền nhanh cho mọi dòng</b><button class="b" value="c">✕</button></div>
     <div class="db"><p class="muted">Ô nào để trống thì giữ nguyên. Có LN mong muốn % thì giá báo của các dòng đã có giá mua sẽ tự tính lại.</p>
     <div class="g">${F.map(([k,l])=>`<label>${l}<input data-bf="${k}" ${k==="delivery"?"":'type="number" step="any"'}></label>`).join("")}</div>
