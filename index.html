@@ -191,7 +191,7 @@ async function logout(){ await sb.auth.signOut(); location.reload(); }
 // ===== Khung =====
 function render(){
   let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
-  if (seeBuy()) tabs.push(["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"]);
+  if (seeBuy()) tabs.push(["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"],["kho","Kho / Sapo"]);
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
   if (S.profile.role==="kho") tabs = [["kho","Hàng cần nhập Sapo"]];
   $("#app").innerHTML = `
