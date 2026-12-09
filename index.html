@@ -459,7 +459,7 @@ const qSubtotal = q => (q.lines||[]).reduce((a,x)=>a+n0(x.price)*n0(x.qty),0);
 const vndWords = v => Number(v||0).toLocaleString("vi-VN");
 
 async function loadQuotes(){
-  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp,locked").order("quote_date",{ascending:false}).order("id",{ascending:false});
+  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp,locked,copied_from").order("quote_date",{ascending:false}).order("id",{ascending:false});
   if (error) { toast("Lỗi tải báo giá: "+error.message); return []; }
   return data;
 }
@@ -481,7 +481,7 @@ async function renderQuotes(){
       ${canEdit()?`<button class="b p" onclick="editQuote()">+ Tạo phiếu tính giá</button>`:""}
     </div>
     <div class="tw"><table><thead><tr><th>Ngày</th><th>Số báo giá</th><th>Khách</th>${viewAll()?"<th>Sale</th>":""}<th>Công ty</th><th class="n">Tổng (chưa VAT)</th><th>Trạng thái</th><th></th></tr></thead>
-    <tbody>${rows.map(q=>`<tr><td>${fmtD(q.quote_date)}</td><td><b>${esc(q.quote_no||"(chưa có số)")}</b></td>
+    <tbody>${rows.map(q=>`<tr><td>${fmtD(q.quote_date)}</td><td><b>${esc(q.quote_no||"(chưa có số)")}</b>${q.copied_from?`<div class="muted" style="font-size:12px">nhân bản từ ${esc(S._quotes.find(x=>x.id===q.copied_from)?.quote_no||"#"+q.copied_from)}</div>`:""}</td>
       <td style="white-space:normal">${esc(custOf(q.customer_id)?.code||"")}${q.to_name?` <span class="muted">· ${esc(q.to_name)}</span>`:""}</td>
       ${viewAll()?`<td>${esc(userLabel(q.sale_id))}</td>`:""}<td>${esc(q.company)}</td><td class="n">${num(q.total)}</td>
       <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.with_stamp?`<span class="tag bad">Có dấu</span>`:""} ${q.locked?`<span class="tag">🔒 Đã khóa</span>`:""}</td>
@@ -698,8 +698,8 @@ function shrinkImage(file, max){
 }
 async function copyQuote(id){
   const q = await getQuote(id); if (!q) return;
-  const { id:_, created_at, updated_at, converted_at, ...rest } = q;
-  const o = { ...rest, quote_no:null, quote_date:today(), status:"nhap", sale_id: isAdmin() ? q.sale_id : S.me.id };
+  const { id:_, created_at, updated_at, converted_at, locked, locked_at, unlocked_by, unlocked_at, approved_at, approved_by, approval_requested, ...rest } = q;
+  const o = { ...rest, copied_from:q.id, quote_no:null, quote_date:today(), status:"nhap", sale_id: isAdmin() ? q.sale_id : S.me.id };
   o.quote_no = suggestQuoteNo(o);
   const { data, error } = await sb.from("quotes").insert(o).select().single();
   if (error) { toast(error.message); return; }
@@ -732,7 +732,16 @@ function convertQuote(id){
       S.lines = data.concat(S.lines);
       await sb.from("quotes").update({ status:"chot", converted_at:new Date().toISOString() }).eq("id",q.id);
       const b = S._quotes.find(x=>x.id===q.id); if (b) { b.status="chot"; b.converted_at=new Date().toISOString(); }
-      dlg.close(); toast(`Đã tạo ${data.length} dòng hàng`); renderQuotes();
+      // Hủy các bản cũ/khác cùng chuỗi nhân bản
+      const fam = new Set([q.id]); let grew = true;
+      while (grew) { grew = false; S._quotes.forEach(x => { if ((x.copied_from && fam.has(x.copied_from) && !fam.has(x.id)) || (fam.has(x.id) && x.copied_from && !fam.has(x.copied_from))) { fam.add(x.id); fam.add(x.copied_from); grew = true; } }); }
+      const others = S._quotes.filter(x => fam.has(x.id) && x.id!==q.id && ["nhap","da_gui"].includes(x.status));
+      if (others.length) {
+        const { error:e2 } = await sb.from("quotes").update({ status:"huy" }).in("id", others.map(x=>x.id));
+        if (!e2) others.forEach(x => { x.status="huy"; });
+        toast(`Đã tạo ${data.length} dòng hàng, hủy ${others.length} bản báo giá cũ`);
+      }
+      dlg.close(); if (!others.length) toast(`Đã tạo ${data.length} dòng hàng`); renderQuotes();
     };
   });
 }
