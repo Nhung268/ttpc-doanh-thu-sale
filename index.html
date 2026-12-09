@@ -459,7 +459,7 @@ const qSubtotal = q => (q.lines||[]).reduce((a,x)=>a+n0(x.price)*n0(x.qty),0);
 const vndWords = v => Number(v||0).toLocaleString("vi-VN");
 
 async function loadQuotes(){
-  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp").order("quote_date",{ascending:false}).order("id",{ascending:false});
+  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp,locked").order("quote_date",{ascending:false}).order("id",{ascending:false});
   if (error) { toast("Lỗi tải báo giá: "+error.message); return []; }
   return data;
 }
@@ -484,7 +484,7 @@ async function renderQuotes(){
     <tbody>${rows.map(q=>`<tr><td>${fmtD(q.quote_date)}</td><td><b>${esc(q.quote_no||"(chưa có số)")}</b></td>
       <td style="white-space:normal">${esc(custOf(q.customer_id)?.code||"")}${q.to_name?` <span class="muted">· ${esc(q.to_name)}</span>`:""}</td>
       ${viewAll()?`<td>${esc(userLabel(q.sale_id))}</td>`:""}<td>${esc(q.company)}</td><td class="n">${num(q.total)}</td>
-      <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.with_stamp?`<span class="tag bad">Có dấu</span>`:""}</td>
+      <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.with_stamp?`<span class="tag bad">Có dấu</span>`:""} ${q.locked?`<span class="tag">🔒 Đã khóa</span>`:""}</td>
       <td><button class="b" onclick="editQuote(${q.id})">Mở</button> <button class="b" onclick="printQuote(${q.id})">In / PDF</button>
         ${canEdit()?`<button class="b" onclick="copyQuote(${q.id})">Nhân bản</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Chưa có báo giá.</td></tr>`}</tbody></table></div></div>`;
   const bind = (id,key) => { const el=$("#"+id); if(el) el.onchange = () => { f[key]=el.value; if(key==="qsale") f.qcust=""; renderQuotes(); }; };
@@ -562,15 +562,19 @@ async function editQuote(id){
       </div>
       <div class="err" id="qerr"></div>
     </div>
+    ${q.locked?`<div style="padding:8px 16px;background:#fef3c7;border-top:1px solid var(--line)">🔒 <b>Báo giá đã khóa</b> (đã gửi khách${q.with_stamp?" / in có dấu":""}), không sửa giá và nội dung được nữa. Muốn đổi giá thì bấm <b>Nhân bản</b> để tạo phiếu mới; vẫn đổi được trạng thái, in lại và chuyển thành đơn.${isAdmin()?` Admin có thể <b>Mở khóa</b>.`:" Cần sửa thì nhờ admin mở khóa."}</div>`:""}
     <div class="df" style="flex-wrap:wrap">
-      ${id&&!ro?`<button type="button" class="b d" id="qdel" style="margin-right:auto">Xóa</button>`:""}
+      ${id&&!ro&&!q.locked?`<button type="button" class="b d" id="qdel" style="margin-right:auto">Xóa</button>`:""}
+      ${id&&q.locked&&isAdmin()?`<button type="button" class="b" id="qunlock" style="margin-right:auto">🔓 Mở khóa</button>`:""}
+      ${id&&canEdit()?`<button type="button" class="b" id="qcopy">Nhân bản</button>`:""}
       ${id?`<button type="button" class="b" id="qprint">In / PDF</button>`:""}
       ${!ro&&q.status!=="chot"?`<button type="button" class="b" id="qconv">Chuyển thành đơn hàng</button>`:""}
       ${!ro?`<button type="button" class="b p" id="qsave">Lưu</button>`:""}
     </div></form>`;
     if (!dlg.open) dlg.showModal();
     [...dlg.querySelectorAll("#qlines tbody tr:not(.qdet)")].forEach(tr=>calcRow(+tr.dataset.i));
-    if (ro) dlg.querySelectorAll("input,select,textarea").forEach(e=>e.disabled=true);
+    if (ro || q.locked) dlg.querySelectorAll("input,select,textarea").forEach(e=>{ if (!(q.locked && !ro && e.id==="qh_status")) e.disabled=true; });
+    if (q.locked) dlg.querySelectorAll("#qadd,[data-del],[data-noimg],label.b").forEach(e=>e.remove());
     wire();
   };
   const calcRow = i => {
@@ -641,8 +645,15 @@ async function editQuote(id){
     };
     $("#qadd") && ($("#qadd").onclick = () => { readHead(); const last=q.lines[q.lines.length-1]; const nl=blankQLine(q); if(last){ nl.kh_rate=last.kh_rate; nl.nb_rate=last.nb_rate; nl.ln_target=last.ln_target; } q.lines.push(nl); draw(); const ins=dlg.querySelectorAll('#qlines [data-k="name"]'); ins[ins.length-1].focus(); });
     $("#qsave") && ($("#qsave").onclick = () => save());
+    $("#qcopy") && ($("#qcopy").onclick = () => { dlg.close(); copyQuote(q.id); });
+    $("#qunlock") && ($("#qunlock").onclick = async () => {
+      if (!confirm("Mở khóa báo giá này để sửa? Phần mềm sẽ ghi lại người mở khóa.")) return;
+      const { data, error } = await sb.from("quotes").update({ locked:false }).eq("id",q.id).select().single();
+      if (error) { $("#qerr").textContent = error.message; return; }
+      Object.assign(q, data); const b = S._quotes.find(x=>x.id===q.id); if (b) b.locked = data.locked; toast("Đã mở khóa"); draw();
+    });
 
-    $("#qprint") && ($("#qprint").onclick = async () => { if (!ro) { const ok = await save(true); if(!ok) return; } printQuote(q.id); });
+    $("#qprint") && ($("#qprint").onclick = async () => { if (!ro) { const ok = await save(true); if(!ok) return; } const stamped = await printQuote(q.id); if (stamped && canEdit()) { q.locked = true; draw(); } });
     $("#qconv") && ($("#qconv").onclick = async () => { const ok = await save(true); if (ok) convertQuote(q.id); });
     $("#qdel") && ($("#qdel").onclick = async () => {
       if (!confirm("Xóa báo giá này?")) return;
@@ -655,6 +666,12 @@ async function editQuote(id){
     if (!q.customer_id) { $("#qerr").textContent="Cần chọn khách hàng."; return false; }
     q.lines = q.lines.filter((x,i)=>x.name.trim() || n0(x.price) || n0(x.buy) || i===0);
     if (!q.quote_no) q.quote_no = suggestQuoteNo(q);
+    if (q.locked && q.id) {
+      const { data, error } = await sb.from("quotes").update({ status:q.status }).eq("id",q.id).select().single();
+      if (error) { $("#qerr").textContent = error.message; return false; }
+      Object.assign(q, data); const b = S._quotes.find(x=>x.id===q.id); if (b) Object.assign(b, { status:data.status, locked:data.locked });
+      toast("Đã lưu trạng thái"); if (!stay) { dlg.close(); renderQuotes(); } return true;
+    }
     const o = { customer_id:q.customer_id, company:q.company, quote_no:q.quote_no, quote_date:q.quote_date, status:q.status, vat_rate:q.vat_rate,
       to_name:q.to_name, to_address:q.to_address, to_contact:q.to_contact, terms:q.terms, note:q.note, lines:q.lines, with_stamp:!!q.with_stamp, total:Math.round(qSubtotal(q)) };
     if (!q.id) o.sale_id = isAdmin() ? (custOf(q.customer_id)?.sale_id || S.me.id) : S.me.id;
@@ -727,6 +744,12 @@ async function printQuote(id){
   let stamp = null;
   if (q.with_stamp) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; }
   w.document.open(); w.document.write(quoteHtml(q, stamp, q.with_stamp && !stamp)); w.document.close();
+  if (stamp && !q.locked && canEdit()) {
+    const { data } = await sb.from("quotes").update({ locked:true }).eq("id",id).select("id,locked").single();
+    const b = (S._quotes||[]).find(x=>x.id===id); if (b && data) b.locked = data.locked;
+    if (S.tab==="quotes" && !$("#dlg").open) renderQuotes();
+  }
+  return !!stamp;
 }
 function quoteHtml(q, stamp, missing){
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
