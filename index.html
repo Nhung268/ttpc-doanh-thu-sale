@@ -250,9 +250,11 @@ async function renderDelivery(){
     if (new Set(ls.map(l=>l.customer_id)).size > 1) return toast("Các dòng đã chọn thuộc nhiều khách. Mỗi biên bản chỉ cho 1 khách.");
     if (new Set(ls.map(l=>l.sale_id)).size > 1) return toast("Các dòng đã chọn thuộc nhiều sale.");
     const c = custOf(ls[0].customer_id) || {};
+    const last = (S._dnotes||[]).find(n => n.customer_id===ls[0].customer_id) || {};
     const ent = ls.map(l=>l.invoice_entity).find(Boolean) || "TT vina";
-    editDN(null, { sale_id: ls[0].sale_id, customer_id: ls[0].customer_id, entity: ent, note_date: today(), to_name: c.name||c.code||"", address: c.address||"", receiver: c.contact||"", phone: c.phone||"",
-      content:"Xuất kho bán hàng", warehouse: DN_HEAD[ent].warehouse, deliverer: DN_HEAD[ent].deliverer, preparer: DN_HEAD[ent].preparer,
+    const lastEnt = (S._dnotes||[]).find(n => n.entity===ent && n.sale_id===ls[0].sale_id) || {};
+    editDN(null, { sale_id: ls[0].sale_id, customer_id: ls[0].customer_id, entity: ent, note_date: today(), to_name: last.to_name||c.name||c.code||"", address: last.address||c.address||"", receiver: last.receiver||c.contact||"", phone: last.phone||c.phone||"",
+      content:"Xuất kho bán hàng", warehouse: DN_HEAD[ent].warehouse, deliverer: lastEnt.deliverer||"", preparer: lastEnt.preparer||"",
       lines: ls.map(l=>({ line_id:l.id, item_code:l.item_code||"", item_name:l.invoice_name||l.item_name||"", unit:l.unit||"", qty:dnRemain(l), po:l.po_number||"", note:"" })) });
   });
 }
@@ -270,7 +272,6 @@ function editDN(id, init){
       <label style="grid-column:span 3">Địa chỉ<input id="dn_addr" value="${v("address")}"></label>
       <label>Người nhận<input id="dn_recv" value="${v("receiver")}"></label>
       <label>Điện thoại<input id="dn_phone" value="${v("phone")}"></label>
-      <label>Bộ phận (mẫu TT VINA)<input id="dn_dept" value="${v("department")}"></label>
       <label>Xuất tại kho (mẫu TTPC)<input id="dn_wh" value="${v("warehouse")}"></label>
       <label>Nội dung (mẫu TTPC)<input id="dn_content" value="${v("content")}"></label>
       <label>Người giao hàng<input id="dn_deliv" value="${v("deliverer")}"></label>
@@ -289,7 +290,7 @@ function editDN(id, init){
     if (!lines.length) { $("#dn_err").textContent = "Chưa có dòng nào có số lượng giao."; return; }
     const d = $("#dn_date").value; if (!d) { $("#dn_err").textContent = "Nhập ngày giao."; return; }
     if (!id) { const over = lines.find(x => { const l = S.lines.find(o=>o.id===x.line_id); return l && n0(x.qty) > dnRemain(l); }); if (over) { $("#dn_err").textContent = `Dòng "${over.item_name}" giao nhiều hơn số còn lại chưa giao.`; return; } }
-    const row = { entity:$("#dn_ent").value, note_date:d, note_no:$("#dn_no").value.trim()||null, to_name:$("#dn_to").value.trim(), address:$("#dn_addr").value.trim(), receiver:$("#dn_recv").value.trim(), phone:$("#dn_phone").value.trim(), department:$("#dn_dept").value.trim(), warehouse:$("#dn_wh").value.trim(), content:$("#dn_content").value.trim(), deliverer:$("#dn_deliv").value.trim(), preparer:$("#dn_prep").value.trim(), lines };
+    const row = { entity:$("#dn_ent").value, note_date:d, note_no:$("#dn_no").value.trim()||null, to_name:$("#dn_to").value.trim(), address:$("#dn_addr").value.trim(), receiver:$("#dn_recv").value.trim(), phone:$("#dn_phone").value.trim(), warehouse:$("#dn_wh").value.trim(), content:$("#dn_content").value.trim(), deliverer:$("#dn_deliv").value.trim(), preparer:$("#dn_prep").value.trim(), lines };
     $("#dn_ok").disabled = true;
     const w = window.open("", "_blank");
     let res;
@@ -357,9 +358,9 @@ function dnHtml(n){
       <td><div class="cn">${H.name}</div>${H.info.map(t=>`<div class="inf"><b>${t}</b></div>`).join("")}</td></tr></table>
     <h1>BIÊN BẢN GIAO HÀNG</h1>
     <table class="items" style="margin-top:8px"><tr><td style="border-right:0"><b>Kính gửi : ${esc(n.to_name||"")}</b></td><td style="width:90px"><b>Ngày giao</b></td><td style="width:110px">${d}/${m}/${y}</td></tr>
-      <tr><td><b>Địa chỉ : ${esc(n.address||"")}</b></td><td><b>Bộ phận</b></td><td>${esc(n.department||"")}</td></tr>
-      <tr><td><b>Người nhận: ${esc(n.receiver||"")}</b></td><td><b>Số BB</b></td><td>${esc(n.note_no||"")}</td></tr>
-      <tr><td><b>Điện thoại: ${esc(n.phone||"")}</b></td><td></td><td></td></tr></table>
+      <tr><td><b>Địa chỉ : ${esc(n.address||"")}</b></td><td><b>Số BB</b></td><td>${esc(n.note_no||"")}</td></tr>
+      <tr><td colspan="3"><b>Người nhận: ${esc(n.receiver||"")}</b></td></tr>
+      <tr><td colspan="3"><b>Điện thoại: ${esc(n.phone||"")}</b></td></tr></table>
     <div style="margin:6px 0 2px"><b><i>Nội dung hàng hóa:</i></b></div>
     <table class="items"><thead><tr><th style="width:34px">STT</th><th>Tên hàng hóa</th><th style="width:110px">Mã hàng hóa</th><th style="width:60px">ĐVT</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:110px">Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>
     <div style="font-size:12.5px;margin-top:4px">Biên bản giao nhận được làm thành 02 bản, bên giao giữ 01 bản, bên nhận giữ 01 bản.</div>
