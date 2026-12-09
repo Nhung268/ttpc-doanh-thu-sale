@@ -628,7 +628,7 @@ const COMPANY = {
     info:["Trụ sở : Thôn Dậu, Hoài Đức, Hà Nội","Nhà máy : Số 11, Ngách 68, ngõ 467, Đ. Lĩnh Nam, Q. Hoàng Mai, TP HN","Email: cokhipro68@gmail.com &nbsp; Website : cokhipro.com","Điện thoại : 02473.099.111 &nbsp;&nbsp; Hotline 0943.301.886"],
     terms:"1. Giao hàng\nTheo từng mục hàng trên bảng báo giá.\n2. Báo giá chưa bao gồm VAT.\nBáo giá có hiệu lực trong vòng 1 tháng.\n3. Thanh toán\nThanh toán bằng tiền mặt hoặc chuyển khoản trong 15-30 ngày kể từ khi giao hàng và chứng từ thanh toán, theo số tài khoản 30328888888, tại ngân hàng ACB, PGD Hoàng Mai, Hà Nội." },
   "TT vina": { logo:"logo-ttvina.png", name:"CÔNG TY TNHH CÔNG NGHIỆP T&amp;T VINA",
-    info:["Đ/C: Nhà ông Đào, Thôn Nhạo Sơn, X. Thụy Anh, Hưng Yên","VPGD: Số nhà 11, ngách 68, ngõ 467 đường Lĩnh Nam, Phường Vĩnh Hưng, TP.Hà Nội","Email: T2t.vina@gmail.com &nbsp;&nbsp; Hotline 0983.794.782"],
+    info:["Đ/C: Nhà ông Đào, Thôn Nhạo Sơn, X. Thụy Anh, Hưng Yên","VPGD: Số nhà 11, ngách 68, ngõ 467 đường Lĩnh Nam, Phường Vĩnh Hưng, TP.Hà Nội","Email: T2t.vina@gmail.com &nbsp;&nbsp; Hotline 0915.168.824"],
     terms:"1. Giao hàng\nTheo từng mục hàng trên bảng báo giá.\n2. Báo giá chưa bao gồm VAT (8%, 10%).\nBáo giá có hiệu lực trong vòng 1 tháng." }
 };
 // Tính giá 1 dòng (tất cả theo 1 đơn vị)
@@ -1054,7 +1054,7 @@ async function printQuote(id){
 function quoteHtml(q, stamp, missing){
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-"), dateTxt = `Hà Nội, ngày ${d[2]} tháng ${d[1]} năm ${d[0]}`;
-  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = lines.some(x=>(x.delivery||"").trim());
+  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = true;
   const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100);
   const isPC = q.company==="TTPC";
   const nCols = 6 + (hasCode?1:0) + (hasImg?1:0);
