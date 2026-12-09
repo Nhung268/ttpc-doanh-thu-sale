@@ -583,9 +583,10 @@ function renderCustomers(){
   if ($("#c_sale")) $("#c_sale").onchange = e => { S.filters.csale=e.target.value; renderCustomers(); };
   const q=$("#c_q"); q.oninput=()=>{ clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.cq=q.value; renderCustomers(); const n=$("#c_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
 }
-function editCustomer(id){
+function editCustomer(id, onSaved){
   const c = id ? S.customers.find(x=>x.id===id) : { sale_id:S.me.id, pricing_type:"khong" };
-  const dlg=$("#dlg");
+  let dlg=$("#dlg");
+  if (onSaved) { dlg = $("#dlg2"); if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlg2"; document.body.appendChild(dlg); } dlg.style.maxWidth = "720px"; }
   dlg.innerHTML = `<form method="dialog" id="cf"><div class="dh"><b>${id?"Sửa khách":"Thêm khách"}</b><button class="b" value="c">✕</button></div>
   <div class="db"><div class="g">
     <label>Mã KH *<input name="code" value="${esc(c.code||"")}"></label>
@@ -614,7 +615,8 @@ function editCustomer(id){
     if (error) { $("#cerr").textContent = error.message.includes("duplicate")?"Mã khách này đã có.":error.message; return; }
     if (id) S.customers = S.customers.map(x=>x.id===id?data:x); else S.customers.push(data);
     S.customers.sort((a,b)=>a.code.localeCompare(b.code));
-    dlg.close(); renderCustomers(); toast("Đã lưu khách");
+    dlg.close(); toast("Đã lưu khách");
+    if (onSaved) onSaved(data); else renderCustomers();
   };
 }
 
@@ -803,7 +805,7 @@ async function editQuote(id){
     <div class="db" style="max-height:78vh">
       <div class="g">
         <label>Công ty báo giá<select id="qh_company">${ENTITIES.map(e=>`<option ${q.company===e?"selected":""}>${e}</option>`).join("")}</select></label>
-        <label>Khách hàng<select id="qh_cust">${custOptions(q.customer_id, isAdmin()?null:q.sale_id, false)}</select></label>
+        <label>Khách hàng<span style="display:flex;gap:4px"><select id="qh_cust" style="flex:1">${custOptions(q.customer_id, isAdmin()?null:q.sale_id, false)}</select>${canEdit()?`<button type="button" class="b" id="qh_newcust" title="Thêm khách mới">+ Khách mới</button>`:""}</span></label>
         <label>Ngày báo giá<input type="date" id="qh_date" value="${q.quote_date}"></label>
         <label>Số báo giá<span style="display:flex;gap:4px"><input id="qh_no" value="${esc(q.quote_no||"")}" style="flex:1"><button type="button" class="b" id="qh_auto" title="Tự đặt số">Tự đặt</button></span></label>
         <label>Trạng thái<select id="qh_status">${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${q.status===k?"selected":""}>${v}</option>`).join("")}</select></label>
@@ -911,6 +913,7 @@ async function editQuote(id){
       q.lines[i].img = await shrinkImage(file, 480); readHead(); draw();
     };
     $("#qadd") && ($("#qadd").onclick = () => { readHead(); const last=q.lines[q.lines.length-1]; const nl=blankQLine(q); if(last){ nl.kh_rate=last.kh_rate; nl.nb_rate=last.nb_rate; nl.ln_target=last.ln_target; } q.lines.push(nl); draw(); const ins=dlg.querySelectorAll('#qlines [data-k="name"]'); ins[ins.length-1].focus(); });
+    $("#qh_newcust") && ($("#qh_newcust").onclick = () => { readHead(); editCustomer(null, c => { q.customer_id = c.id; const auto = !q.quote_no || q.quote_no===q._autoNo; draw(); if (auto && $("#qh_auto")) $("#qh_auto").click(); }); });
     $("#qimp") && ($("#qimp").onclick = () => { readHead(); quoteImportExcel(q, () => draw()); });
     $("#qbulk") && ($("#qbulk").onclick = () => { readHead(); quoteBulkFill(q, () => draw()); });
     $("#qsave") && ($("#qsave").onclick = () => save());
