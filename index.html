@@ -438,10 +438,10 @@ const Q_TAG = {nhap:"", da_gui:"warn", chot:"ok", huy:"bad"};
 const COMPANY = {
   "TTPC": { logo:"logo-ttpc.png", name:"CÔNG TY TNHH DỊCH VỤ VÀ THƯƠNG MẠI THIẾT BỊ<br>CÔNG NGHIỆP TTPC",
     info:["Trụ sở : Thôn Dậu, Hoài Đức, Hà Nội","Nhà máy : Số 11, Ngách 68, ngõ 467, Đ. Lĩnh Nam, Q. Hoàng Mai, TP HN","Email: cokhipro68@gmail.com &nbsp; Website : cokhipro.com","Điện thoại : 02473.099.111 &nbsp;&nbsp; Hotline 0943.301.886"],
-    terms:"1. Giao hàng\nTại kho bên mua, thời gian giao hàng 7-12 ngày.\n2. Báo giá chưa bao gồm VAT.\nBáo giá có hiệu lực trong vòng 1 tháng.\n3. Thanh toán\nThanh toán bằng tiền mặt hoặc chuyển khoản trong 15-30 ngày kể từ khi giao hàng và chứng từ thanh toán, theo số tài khoản 30328888888, tại ngân hàng ACB, PGD Hoàng Mai, Hà Nội." },
+    terms:"1. Giao hàng\nTheo từng mục hàng trên bảng báo giá.\n2. Báo giá chưa bao gồm VAT.\nBáo giá có hiệu lực trong vòng 1 tháng.\n3. Thanh toán\nThanh toán bằng tiền mặt hoặc chuyển khoản trong 15-30 ngày kể từ khi giao hàng và chứng từ thanh toán, theo số tài khoản 30328888888, tại ngân hàng ACB, PGD Hoàng Mai, Hà Nội." },
   "TT vina": { logo:"logo-ttvina.png", name:"CÔNG TY TNHH CÔNG NGHIỆP T&amp;T VINA",
     info:["Đ/C: Nhà ông Đào, Thôn Nhạo Sơn, X. Thụy Anh, Hưng Yên","VPGD: Số nhà 11, ngách 68, ngõ 467 đường Lĩnh Nam, Phường Vĩnh Hưng, TP.Hà Nội","Email: T2t.vina@gmail.com &nbsp;&nbsp; Hotline 0983.794.782"],
-    terms:"1. Giao hàng\nTại kho bên mua hàng, trong vòng 7-9 ngày, không tính ngày nghỉ lễ tết.\n2. Báo giá chưa bao gồm VAT (8%, 10%).\nBáo giá có hiệu lực trong vòng 1 tháng." }
+    terms:"1. Giao hàng\nTheo từng mục hàng trên bảng báo giá.\n2. Báo giá chưa bao gồm VAT (8%, 10%).\nBáo giá có hiệu lực trong vòng 1 tháng." }
 };
 // Tính giá 1 dòng (tất cả theo 1 đơn vị)
 const qCpIn = x => (x.cp_in===null || x.cp_in===undefined || x.cp_in==="") ? n0(x.buy)*0.02 : n0(x.cp_in);
@@ -501,7 +501,7 @@ function suggestQuoteNo(q){
   const maxNo = same.reduce((a,x)=>{ const m=(x.quote_no||"").match(new RegExp(d+"-(\\d+)")); return Math.max(a, m?Number(m[1]):0); }, 0);
   return `${pre}-${d}-${String(Math.max(same.length, maxNo)+1).padStart(2,"0")}TB/BG`;
 }
-const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, note:"", supplier:"", img:null });
+const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, note:"", delivery:"", supplier:"", img:null });
 
 async function editQuote(id){
   let q;
@@ -525,6 +525,7 @@ async function editQuote(id){
       <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
         <textarea data-k="spec" rows="2" style="flex:1;min-width:260px" placeholder="Thông tin sản phẩm (mỗi dòng 1 ý, hiện dưới tên hàng trên báo giá)">${esc(x.spec)}</textarea>
         <input data-k="code" value="${esc(x.code)}" placeholder="Mã hàng" style="width:110px">
+        <input data-k="delivery" value="${esc(x.delivery||"")}" placeholder="Giao hàng (in), vd 1-3 ngày" style="width:170px">
         <input data-k="note" value="${esc(x.note)}" placeholder="Ghi chú (in)" style="width:150px">
         <input data-k="supplier" value="${esc(x.supplier)}" placeholder="NCC (nội bộ)" style="width:130px">
         <span data-o="img">${x.img?`<img src="${x.img}" style="height:48px;border:1px solid var(--line);border-radius:6px">`:""}</span>
@@ -704,7 +705,7 @@ function convertQuote(id){
         cost_vn:x.buy, cost_ship_cn:x.ship_cn?Math.round(x.ship_cn*qty):null, cost_ship_vn:x.ship_vn?Math.round(x.ship_vn*qty):null, cost_customs:(n0(x.customs)+qTax(x))?Math.round((n0(x.customs)+qTax(x))*qty):null,
         cost_input:Math.round(qCpIn(x)*qty), pct_internal:Math.round(amt*(x.nb_rate===null||x.nb_rate===""||x.nb_rate===undefined?2:n0(x.nb_rate))/100),
         pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):null, send_price:x.send?Math.round(x.send*qty):null,
-        supplier_name:x.supplier||null, note:[x.note, "Từ BG "+q.quote_no].filter(Boolean).join(" · "), po_number:po, customer_status:po?"Đã có PO":null,
+        supplier_name:x.supplier||null, note:[x.note, x.delivery?"Giao: "+x.delivery:"", "Từ BG "+q.quote_no].filter(Boolean).join(" · "), po_number:po, customer_status:po?"Đã có PO":null,
         invoice_entity:q.company, source:"quote:"+q.id }; });
       const { data, error } = await sb.from("order_lines").insert(rows).select();
       if (error) { $("#cverr").textContent=error.message; $("#cv_go").disabled=false; return; }
@@ -727,7 +728,7 @@ async function printQuote(id){
 function quoteHtml(q, stamp, missing){
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-"), dateTxt = `Hà Nội, ngày ${d[2]} tháng ${d[1]} năm ${d[0]}`;
-  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code);
+  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = lines.some(x=>(x.delivery||"").trim());
   const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100);
   const isPC = q.company==="TTPC";
   const nCols = 6 + (hasCode?1:0) + (hasImg?1:0);
@@ -737,9 +738,10 @@ function quoteHtml(q, stamp, missing){
       ${hasCode?`<td class="c">${esc(x.code)}</td>`:""}
       <td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="r">${num(x.price)}</td><td class="r">${num(Math.round(n0(x.price)*n0(x.qty)))}</td>
       ${hasImg?`<td class="c">${x.img?`<img src="${x.img}" class="pi">`:""}</td>`:""}
+      ${hasDel?`<td class="c">${esc(x.delivery||"")}</td>`:""}
       <td>${esc(x.note)}</td></tr>`).join("");
   const span = 5 + (hasCode?1:0);
-  const tail = (hasImg?1:0)+1;
+  const tail = (hasImg?1:0)+(hasDel?1:0)+1;
   const totals = vat ? `
     <tr><td colspan="${span}" class="b">Tổng tiền hàng chưa bao gồm VAT</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>
     <tr><td colspan="${span}" class="b">Thuế VAT ${vat}%</td><td class="r b">${num(vatAmt)}</td><td colspan="${tail}"></td></tr>
@@ -781,7 +783,7 @@ function quoteHtml(q, stamp, missing){
     ${q.to_address?`<div class="to">${isPC?"Địa chỉ":"Đ/C"} : ${esc(q.to_address)}</div>`:""}
     ${q.to_contact?`<div class="to">Đại diện : ${esc(q.to_contact)}</div>`:""}
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div>
-    <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasImg?"<th>Hình ảnh</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
+    <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasImg?"<th>Hình ảnh</th>":""}${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc(q.terms)}</div>`:""}
     ${isPC
