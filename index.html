@@ -764,7 +764,8 @@ function quoteHtml(q, stamp, missing){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .stamp{max-width:72mm;max-height:48mm}
+    .stamp{display:block;margin:6px auto 0;max-width:68mm;max-height:42mm;width:auto;height:auto}
+    .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
     .tools{position:fixed;top:8px;right:8px;font-family:sans-serif}
@@ -782,8 +783,8 @@ function quoteHtml(q, stamp, missing){
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc(q.terms)}</div>`:""}
     ${isPC
-      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;font-weight:normal">${stamp?`<img src="${stamp}" class="stamp">`:esc(userLabel(q.sale_id))}</td></tr></table>`
-      : `<div class="dt" style="margin-top:14px">${dateTxt}</div><table class="sign"><tr><td></td><td>XÁC NHẬN BÁO GIÁ${stamp?`<br><img src="${stamp}" class="stamp" style="margin-top:6px">`:""}</td></tr></table>`}
+      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;font-weight:normal;padding:6px">${stamp?`<img src="${stamp}" class="stamp">`:esc(userLabel(q.sale_id))}</td></tr></table>`
+      : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">XÁC NHẬN BÁO GIÁ</div>${stamp?`<img src="${stamp}" class="stamp">`:`<div style="height:100px"></div>`}</div>`}
   </div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
