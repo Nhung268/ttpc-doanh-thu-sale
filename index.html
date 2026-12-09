@@ -1061,13 +1061,13 @@ function quoteHtml(q, stamp, missing){
   const body = lines.map((x,i)=>`<tr>
       <td class="c">${i+1}</td>
       <td><b>${esc(x.name)}</b>${x.spec?`<div class="spec">${isPC?"":`<div class="st">THÔNG TIN SẢN PHẨM: ${esc(x.name)}</div>`}${esc(x.spec).replace(/\n/g,"<br>")}</div>`:""}</td>
+      ${hasImg?`<td class="c">${x.img?`<img src="${x.img}" class="pi">`:""}</td>`:""}
       ${hasCode?`<td class="c">${esc(x.code)}</td>`:""}
       <td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="r">${num(x.price)}</td><td class="r">${num(Math.round(n0(x.price)*n0(x.qty)))}</td>
-      ${hasImg?`<td class="c">${x.img?`<img src="${x.img}" class="pi">`:""}</td>`:""}
       ${hasDel?`<td class="c">${esc(x.delivery||"")}</td>`:""}
       <td>${esc(x.note)}</td></tr>`).join("");
-  const span = 5 + (hasCode?1:0);
-  const tail = (hasImg?1:0)+(hasDel?1:0)+1;
+  const span = 5 + (hasCode?1:0) + (hasImg?1:0);
+  const tail = (hasDel?1:0)+1;
   const totals = vat ? `
     <tr><td colspan="${span}" class="b">Tổng tiền hàng chưa bao gồm VAT</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>
     <tr><td colspan="${span}" class="b">Thuế VAT ${vat}%</td><td class="r b">${num(vatAmt)}</td><td colspan="${tail}"></td></tr>
@@ -1110,7 +1110,7 @@ function quoteHtml(q, stamp, missing){
     ${q.to_address?`<div class="to">${isPC?"Địa chỉ":"Đ/C"} : ${esc(q.to_address)}</div>`:""}
     ${q.to_contact?`<div class="to">Đại diện : ${esc(q.to_contact)}</div>`:""}
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div>
-    <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasImg?"<th>Hình ảnh</th>":""}${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
+    <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasImg?"<th>Hình ảnh<br>(Picture)</th>":""}${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms)}</div>`:""}
     ${isPC
