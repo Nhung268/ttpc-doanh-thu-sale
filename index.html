@@ -93,7 +93,12 @@ const isStockCust = id => /^t[ồo]n kho$/i.test((custOf(id)?.code||"").trim());
 // Giá vốn 1 đơn vị (VN hoặc China có vc hoặc China chưa vc)
 const unitCost = l => n0(l.cost_vn) || n0(l.cost_cn_ship) || n0(l.cost_cn_noship);
 // Lãi gộp tạm tính
-const grossProfit = l => n0(l.amount) - unitCost(l)*n0(l.qty) - n0(l.cost_ship_cn) - n0(l.cost_ship_vn) - n0(l.cost_customs) - n0(l.cost_input) - n0(l.pct_internal) - n0(l.pct_customer) - n0(l.send_price);
+const internalFee = l => (l.pct_internal===null || l.pct_internal===undefined || l.pct_internal==="") ? Math.round(n0(l.amount)*0.02) : n0(l.pct_internal);
+const grossProfit = l => n0(l.amount) - unitCost(l)*n0(l.qty) - n0(l.cost_ship_cn) - n0(l.cost_ship_vn) - n0(l.cost_customs) - n0(l.cost_input) - internalFee(l) - n0(l.pct_customer) - n0(l.send_price);
+const lnSell = l => n0(l.amount) ? grossProfit(l)/n0(l.amount) : null;
+const lnBuy = l => unitCost(l)*n0(l.qty) ? grossProfit(l)/(unitCost(l)*n0(l.qty)) : null;
+const pct = v => v===null||!isFinite(v) ? "" : (v*100).toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
+const lnCell = v => v===null||!isFinite(v) ? "<td></td>" : `<td class="n" style="color:${v<0?"var(--bad)":"var(--ok)"}">${pct(v)}</td>`;
 const isInvoiced = l => (l.invoice_status||"").toLowerCase().startsWith("đã xuất") || (!!l.invoice_date && !l.invoice_status);
 
 async function callAdmin(body){
@@ -226,7 +231,7 @@ function renderOrders(){
     </div>
     <div class="tw"><table>
       <thead><tr><th><input type="checkbox" id="selall"></th>
-        <th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Giá bán</th><th class="n">Thành tiền</th>
+        <th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Giá bán</th><th class="n">Thành tiền</th><th class="n">LN/giá bán</th>${viewAll()?`<th class="n">LN/giá mua</th>`:""}
         <th>Giao TT</th><th>TT khách</th><th>Số PO</th><th>Bên xuất</th><th>Xuất HĐ</th><th>NCC</th><th>Khách TT</th><th>CK đã trả</th><th></th></tr></thead>
       <tbody>${rows.slice(0,1500).map(l=>`
         <tr class="${S.selected.has(l.id)?"sel":""}">
@@ -234,7 +239,7 @@ function renderOrders(){
           <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
           <td>${esc(custOf(l.customer_id)?.code)}</td>
           <td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit)}</td>
-          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>
+          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${lnCell(lnSell(l))}${viewAll()?lnCell(lnBuy(l)):""}
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
@@ -261,7 +266,7 @@ const LINE_FIELDS = [
   ["Khách hàng thanh toán", [["customer_status","Tình trạng","sel:"+CUST_STATUS.join("|")],["payment_method","Hình thức thanh toán","text"],["paid","Khách đã thanh toán","bool"],["paid_date","Ngày khách thanh toán","date"]]],
   ["Xuất hóa đơn", [["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","text"],["invoice_date","Ngày xuất","date"]]],
   ["Nhà cung cấp", [["supplier_name","Tên NCC","text"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_status","Trạng thái TT NCC","text"],["supplier_payment_method","Hình thức TT","text"],["input_invoice","Đầu vào hóa đơn","text"]]],
-  ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
+  ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
 ];
 function editLine(id){
   const l = id ? S.lines.find(x=>x.id===id) : { order_date: today(), sale_id: S.me.id, qty:1, price:0 };
@@ -279,7 +284,7 @@ function editLine(id){
     <div class="db">
       ${LINE_FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="g">${fs.map(fieldHtml).join("")}</div></fieldset>`).join("")}
       ${l.kho_ask?`<p class="tag bad" style="display:block;padding:8px 12px;border-radius:8px">Kho hỏi lại: ${esc(l.kho_note||"(không ghi chú)")}. Sửa xong bấm Lưu, phần mềm sẽ báo kho là đã sửa.</p>`:""}
-      ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp tạm tính: <b>${num(grossProfit(l))}</b></p>`:""}
+      ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp: <b>${num(grossProfit(l))}</b> · LN theo giá bán: <b>${pct(lnSell(l))}</b>${viewAll()?` · LN theo giá mua: <b>${pct(lnBuy(l))}</b>`:""}</p>`:""}
       <div class="err" id="lerr"></div>
     </div>
     <div class="df">
@@ -347,7 +352,7 @@ function lineToRow(l){
     "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":l.customer_status, "Hình thức TT":l.payment_method, "Số PO":l.po_number,
     "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "CP đầu vào":l.cost_input,
-    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
+    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN/giá bán %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(viewAll()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
   };
 }
 function downloadXlsx(sheets, filename){
