@@ -373,8 +373,8 @@ function renderCustomers(){
       <label>Tìm<input id="c_q" value="${esc(f.cq||"")}"></label>
       ${canEdit()?`<button class="b p" onclick="editCustomer()">+ Thêm khách</button>`:""}
     </div>
-    <div class="tw"><table><thead><tr><th>Mã KH</th><th>Tên khách hàng</th>${viewAll()?"<th>Sale</th>":""}<th>Cách tính báo giá</th><th class="n">%</th><th>Thanh toán</th><th>Giao hàng</th><th>Người phụ trách</th><th>SĐT</th><th></th></tr></thead>
-    <tbody>${list.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td style="white-space:normal">${esc(c.name)}</td>${viewAll()?`<td>${esc(userLabel(c.sale_id))}</td>`:""}
+    <div class="tw"><table><thead><tr><th>Mã KH</th><th>Viết tắt</th><th>Tên khách hàng</th>${viewAll()?"<th>Sale</th>":""}<th>Cách tính báo giá</th><th class="n">%</th><th>Thanh toán</th><th>Giao hàng</th><th>Người phụ trách</th><th>SĐT</th><th></th></tr></thead>
+    <tbody>${list.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.short_code||"")}</td><td style="white-space:normal">${esc(c.name)}</td>${viewAll()?`<td>${esc(userLabel(c.sale_id))}</td>`:""}
       <td>${PRICING[c.pricing_type]||""}</td><td class="n">${c.pricing_percent??""}</td><td>${esc(c.payment_terms)}</td><td>${esc(c.delivery_method)}</td><td>${esc(c.contact)}</td><td>${esc(c.phone)}</td>
       <td>${canEdit()?`<button class="b" onclick="editCustomer(${c.id})">Sửa</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
   if ($("#c_sale")) $("#c_sale").onchange = e => { S.filters.csale=e.target.value; renderCustomers(); };
@@ -386,6 +386,7 @@ function editCustomer(id){
   dlg.innerHTML = `<form method="dialog" id="cf"><div class="dh"><b>${id?"Sửa khách":"Thêm khách"}</b><button class="b" value="c">✕</button></div>
   <div class="db"><div class="g">
     <label>Mã KH *<input name="code" value="${esc(c.code||"")}"></label>
+    <label>Tên viết tắt (số báo giá)<input name="short_code" value="${esc(c.short_code||"")}" placeholder="VD: CVH"></label>
     <label style="grid-column:span 2">Tên khách hàng<input name="name" value="${esc(c.name||"")}"></label>
     ${isAdmin()?`<label>Sale phụ trách<select name="sale_id">${saleOptions(c.sale_id,false)}</select></label>`:""}
     <label style="grid-column:span 2">Địa chỉ<input name="address" value="${esc(c.address||"")}"></label>
@@ -401,7 +402,8 @@ function editCustomer(id){
   dlg.showModal();
   $("#csave").onclick = async () => {
     const fd=new FormData($("#cf")), o={};
-    ["code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
+    ["code","short_code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
+    if (o.short_code) o.short_code = o.short_code.toUpperCase();
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
     if (!o.code) { $("#cerr").textContent="Cần nhập mã khách."; return; }
@@ -473,12 +475,13 @@ async function getQuote(id){
   if (error) { toast(error.message); return null; }
   return data;
 }
+const custShort = c => (c?.short_code || (c?.code||"").split(/[-–(]/)[0]).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").replace(/[^A-Za-z0-9]/g,"").toUpperCase() || "KH";
 function suggestQuoteNo(q){
-  const c = custOf(q.customer_id);
-  const pre = (c?.code||"BG").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/gi,"d").replace(/[^A-Za-z0-9]/g,"").toUpperCase().slice(0,6) || "BG";
+  const pre = custShort(custOf(q.customer_id));
   const d = (q.quote_date||today()).replace(/-/g,"").slice(2);
-  const same = (S._quotes||[]).filter(x=>x.id!==q.id && x.company===q.company && x.quote_date===q.quote_date).length;
-  return `${pre}-${d}-${String(same+1).padStart(2,"0")}/BG`;
+  const same = (S._quotes||[]).filter(x=>x.id!==q.id && x.customer_id===q.customer_id && x.quote_date===q.quote_date);
+  const maxNo = same.reduce((a,x)=>{ const m=(x.quote_no||"").match(new RegExp(d+"-(\\d+)")); return Math.max(a, m?Number(m[1]):0); }, 0);
+  return `${pre}-${d}-${String(Math.max(same.length, maxNo)+1).padStart(2,"0")}/BG`;
 }
 const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, note:"", supplier:"", img:null });
 
@@ -577,7 +580,9 @@ async function editQuote(id){
       if (!q.terms.trim() || q.terms===COMPANY[old]?.terms) { q.terms = COMPANY[q.company].terms; $("#qh_terms").value=q.terms; }
     };
     $("#qh_cust").onchange = () => {
+      const wasAuto = !$("#qh_no").value || $("#qh_no").value===q._autoNo;
       readHead(); const c = custOf(q.customer_id); if (!c) return;
+      if (wasAuto) { q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; }
       $("#qh_to").value = c.name || c.code; $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || "";
       const kh = c.pricing_type==="chiet_khau" ? c.pricing_percent : null;
       if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để chiết khấu ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
@@ -585,7 +590,8 @@ async function editQuote(id){
         readHead(); draw();
       }
     };
-    $("#qh_auto") && ($("#qh_auto").onclick = () => { readHead(); $("#qh_no").value = suggestQuoteNo(q); });
+    $("#qh_auto") && ($("#qh_auto").onclick = () => { readHead(); q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; });
+    $("#qh_date").onchange = () => { const wasAuto = !$("#qh_no").value || $("#qh_no").value===q._autoNo; readHead(); if (wasAuto && q.customer_id) { q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; } };
     const tb = dlg.querySelector("#qlines tbody");
     tb.oninput = e => {
       const el=e.target, k=el.dataset.k; if(!k) return;
