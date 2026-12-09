@@ -1,3 +1,3 @@
-# TTPC - Doanh thu sale
+# TTVINA - BÁN HÀNG
 
-Phần mềm theo dõi doanh thu của nhân viên kinh doanh. Trang tĩnh (index.html) dùng Supabase làm cơ sở dữ liệu; quyền xem/sửa được khóa bằng Row Level Security.
+Phần mềm quản lý bán hàng nội bộ. Trang chạy tại https://ttvn-ban-hang.github.io/
