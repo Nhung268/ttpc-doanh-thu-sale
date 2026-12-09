@@ -257,7 +257,7 @@ function renderOrders(){
           <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
           <td>${esc(custOf(l.customer_id)?.code)}</td>
           <td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit)}</td>
-          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${!unitCost(l) && l.customer_status!=="Hủy PO" ? `<td colspan="${viewAll()?2:1}"><span class="tag warn">thiếu giá nhập</span></td>` : lnCell(lnSell(l),LN_MIN_SELL)+(viewAll()?lnCell(lnBuy(l),LN_MIN_BUY):"")}
+          <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${isStockCust(l.customer_id) ? `<td colspan="${viewAll()?2:1}"><span class="tag">nhập tồn kho</span></td>` : !unitCost(l) && l.customer_status!=="Hủy PO" ? `<td colspan="${viewAll()?2:1}"><span class="tag warn">thiếu giá nhập</span></td>` : lnCell(lnSell(l),LN_MIN_SELL)+(viewAll()?lnCell(lnBuy(l),LN_MIN_BUY):"")}
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
