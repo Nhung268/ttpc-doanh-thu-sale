@@ -1077,7 +1077,8 @@ function quoteHtml(q, stamp, missing){
     ? `<table class="hd box"><tr><td style="width:24%" class="c"><img src="${base+C.logo}" class="logo"></td><td><div class="cn">${C.name}</div>${C.info.map(t=>`<div>${t}</div>`).join("")}</td></tr></table>`
     : `<table class="hd"><tr><td style="width:24%"><img src="${base+C.logo}" class="logo"></td><td class="c"><div class="cn" style="font-size:17px">${C.name}</div>${C.info.map(t=>`<div class="b">${t}</div>`).join("")}</td></tr></table><hr>`;
   return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Báo giá ${esc(q.quote_no||"")}</title><style>
-    @page{size:A4;margin:12mm 10mm}
+    @page{size:A4;margin:12mm 10mm 14mm;@bottom-right{content:"Trang " counter(page) "/" counter(pages);font:italic 11px "Times New Roman",serif}}
+    .items thead{display:table-header-group}.items tr{break-inside:avoid;page-break-inside:avoid}
     body{font-family:"Times New Roman",Times,serif;font-size:13px;color:#000;margin:0}
     .wrap{max-width:190mm;margin:0 auto}
     table{border-collapse:collapse;width:100%}
