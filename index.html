@@ -870,7 +870,7 @@ async function editQuote(id){
     $("#qh_vat").oninput = calcTotal;
     $("#qh_company").onchange = e => {
       const old = q.company; readHead();
-      if (!q.terms.trim() || q.terms===COMPANY[old]?.terms) { q.terms = COMPANY[q.company].terms; $("#qh_terms").value=q.terms; }
+      if (!q.terms.trim() || Object.values(COMPANY).some(c=>c.terms===q.terms)) { q.terms = COMPANY[q.company].terms; $("#qh_terms").value=q.terms; }
     };
     $("#qh_cust").onchange = () => {
       const wasAuto = !$("#qh_no").value || $("#qh_no").value===q._autoNo;
@@ -1112,7 +1112,7 @@ function quoteHtml(q, stamp, missing){
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div>
     <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasImg?"<th>Hình ảnh<br>(Picture)</th>":""}${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
-    ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms)}</div>`:""}
+    ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc((t => isPC && !/thanh toán/i.test(t) ? t.trimEnd()+"\n"+COMPANY.TTPC.terms.slice(COMPANY.TTPC.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
       ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;font-weight:normal;padding:6px">${stamp?`<img src="${stamp}" class="stamp">`:esc(userLabel(q.sale_id))}</td></tr></table>`
       : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">XÁC NHẬN BÁO GIÁ</div>${stamp?`<img src="${stamp}" class="stamp">`:`<div style="height:100px"></div>`}</div>`}
