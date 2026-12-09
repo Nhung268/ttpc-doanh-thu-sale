@@ -162,7 +162,7 @@ async function loadAll(){
     sb.from("profiles").select("*").order("full_name"),
     fetchAllLines()
   ]);
-  S.customers = c.data||[]; S.profiles = p.data||[]; S.lines = lines;
+  S.customers = c.data||[]; S.profiles = p.data||[]; S.lines = lines; S._dnotes = null;
 }
 
 async function renderLogin(){
@@ -192,9 +192,185 @@ async function renderLogin(){
 }
 async function logout(){ await sb.auth.signOut(); location.reload(); }
 
+// ===== Giao hàng / Biên bản giao hàng =====
+const DN_HEAD = {
+  "TTPC": { logo:"logo-ttpc.png", name:"CÔNG TY TNHH DV&amp;TM THIẾT BỊ CÔNG NGHIỆP TTPC",
+    info:["Trụ sở: Thôn Dậu, xã Hoài Đức, Thành phố Hà Nội","Xưởng sản xuất CS1: Số 11 ngách 68 ngõ 467 Lĩnh Nam, phường Vĩnh Hưng, TP.Hà Nội","Xưởng sản xuất CS2: Thôn Trà Hồi, xã Thái Thụy, tỉnh Hưng Yên"],
+    deliverer:"Trương Văn Tính", preparer:"Đàm Thị Thu Huyền", warehouse:"Công ty TTPC" },
+  "TT vina": { logo:"logo-ttvina.png", name:"CÔNG TY TNHH CÔNG NGHIỆP T&amp;T VINA",
+    info:["Trụ sở: Nhà ông Đảo, xã Thụy Anh, tỉnh Hưng Yên","VPĐD: Số 11 ngách 68 ngõ 467 Lĩnh Nam, phường Vĩnh Hưng, thành phố Hà Nội","Email: t2t.vina@gmail.com / sale.nguyen09@gmail.com","Điện thoại : 02473.099.111 &nbsp;/&nbsp; 0915.168.824"],
+    deliverer:"", preparer:"", warehouse:"" }
+};
+const dnRemain = l => l.delivery_actual ? 0 : Math.max(0, n0(l.qty) - n0(l.delivered_qty));
+const dnReady = l => isKhoTM(l.supplier_name) || !!l.supplier_received;
+async function loadDNotes(){
+  const { data, error } = await sb.from("delivery_notes").select("*").order("note_date",{ascending:false}).order("id",{ascending:false});
+  if (error) { toast("Lỗi tải biên bản: "+error.message); return []; }
+  return data;
+}
+async function renderDelivery(){
+  const f = S.filters; f.gst ??= "ready";
+  if (!S._dnotes) { $("#main").innerHTML = `<div class="card muted">Đang tải…</div>`; S._dnotes = await loadDNotes(); }
+  const sel = S._gsel = S._gsel || new Set();
+  const q = (f.gq||"").toLowerCase();
+  const pend = S.lines.filter(l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id) && dnRemain(l)>0 &&
+    (!f.gsale || l.sale_id===f.gsale) && (!f.gcust || String(l.customer_id)===f.gcust) &&
+    (f.gst==="all" || (f.gst==="ready" ? dnReady(l) : !dnReady(l))) &&
+    (!q || [l.item_name,l.item_code,l.po_number,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(q))))
+    .sort((a,b)=>(custOf(a.customer_id)?.code||"").localeCompare(custOf(b.customer_id)?.code||"") || (a.order_date||"").localeCompare(b.order_date||""));
+  const ids = new Set(pend.map(l=>l.id)); [...sel].forEach(id=>{ if(!ids.has(id)) sel.delete(id); });
+  const shown = pend.slice(0,1000);
+  const notes = S._dnotes.filter(n => (!f.gsale || n.sale_id===f.gsale) && (!f.gcust || String(n.customer_id)===f.gcust)).slice(0,300);
+  $("#main").innerHTML = `<div class="card">
+    <div class="bar">
+      ${viewAll()?`<label>Sale<select id="g_sale">${saleOptions(f.gsale)}</select></label>`:""}
+      <label>Khách<select id="g_cust">${custOptions(f.gcust, viewAll()?f.gsale:S.me.id)}</select></label>
+      <label>Hàng<select id="g_st"><option value="ready" ${f.gst==="ready"?"selected":""}>Sẵn sàng giao (Kho TM / NCC đã về)</option><option value="wait" ${f.gst==="wait"?"selected":""}>Chờ hàng về</option><option value="all" ${f.gst==="all"?"selected":""}>Tất cả chưa giao</option></select></label>
+      <label>Tìm<input id="g_q" value="${esc(f.gq||"")}" placeholder="tên hàng, mã, PO, NCC"></label>
+      ${canEdit()?`<button class="b p" id="g_make" ${sel.size?"":"disabled"}>Tạo biên bản giao hàng (${sel.size} dòng)</button>`:""}
+    </div>
+    <p class="muted">Dòng chưa giao hết: ${pend.length}. Chọn các dòng của <b>cùng một khách</b> rồi bấm Tạo biên bản. Giao thiếu được: phần còn lại vẫn nằm ở đây cho lần sau.</p>
+    <div class="tw"><table><thead><tr><th><input type="checkbox" id="g_all"></th><th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Mã hàng</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL đặt</th><th class="n">Đã giao</th><th class="n">Còn lại</th><th>Số PO</th><th>NCC</th><th>Hàng về</th><th>Giao DK</th></tr></thead>
+    <tbody>${shown.map(l=>`<tr class="${sel.has(l.id)?"sel":""}"><td><input type="checkbox" data-g="${l.id}" ${sel.has(l.id)?"checked":""}></td><td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}<td>${esc(custOf(l.customer_id)?.code||"")}</td><td>${esc(l.item_code||"")}</td><td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.delivered_qty||"")}</td><td class="n"><b>${num(dnRemain(l))}</b></td><td>${esc(l.po_number||"")}</td><td>${esc(l.supplier_name||"")}</td><td>${dnReady(l)?`<span class="tag ok">${isKhoTM(l.supplier_name)?"Có sẵn":fmtD(l.supplier_received)}</span>`:`<span class="tag warn">Chờ về${l.supplier_eta?" "+fmtD(l.supplier_eta):""}</span>`}</td><td>${fmtD(l.delivery_planned)}</td></tr>`).join("") || `<tr><td colspan="14" class="muted">Không có dòng nào.</td></tr>`}</tbody></table></div>
+    ${pend.length>shown.length?`<p class="muted">Đang hiện ${shown.length}/${pend.length} dòng, lọc thêm để xem hết.</p>`:""}
+  </div>
+  <div class="card"><h3 style="margin-top:0">Biên bản giao hàng đã tạo</h3>
+    <div class="tw"><table><thead><tr><th>Số</th><th>Ngày giao</th><th>Công ty</th><th>Khách</th>${viewAll()?"<th>Sale</th>":""}<th>Người nhận</th><th class="n">Số dòng</th><th></th></tr></thead>
+    <tbody>${notes.map(n=>`<tr><td><b>${esc(n.note_no||"")}</b></td><td>${fmtD(n.note_date)}</td><td>${esc(n.entity)}</td><td>${esc(custOf(n.customer_id)?.code||n.to_name||"")}</td>${viewAll()?`<td>${esc(userLabel(n.sale_id))}</td>`:""}<td>${esc(n.receiver||"")}</td><td class="n">${(n.lines||[]).length}</td>
+      <td style="white-space:nowrap"><button class="b p" onclick="printDN(${n.id})">In / PDF</button> ${canEdit()?`<button class="b" onclick="editDN(${n.id})">Sửa</button> <button class="b d" onclick="deleteDN(${n.id})">Xóa</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Chưa có biên bản nào.</td></tr>`}</tbody></table></div>
+  </div>`;
+  const re = () => renderDelivery();
+  const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key]=el.value; if (key==="gsale") f.gcust=""; sel.clear(); re(); }; };
+  bind("g_sale","gsale"); bind("g_cust","gcust"); bind("g_st","gst");
+  const gq=$("#g_q"); gq.oninput=()=>{ clearTimeout(gq._t); gq._t=setTimeout(()=>{ f.gq=gq.value; re(); const n=$("#g_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+  $("#main").querySelectorAll("[data-g]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.g; cb.checked?sel.add(id):sel.delete(id); re(); });
+  $("#g_all").onchange = e => { shown.forEach(l => e.target.checked?sel.add(l.id):sel.delete(l.id)); re(); };
+  $("#g_make") && ($("#g_make").onclick = () => {
+    const ls = S.lines.filter(l=>sel.has(l.id));
+    if (new Set(ls.map(l=>l.customer_id)).size > 1) return toast("Các dòng đã chọn thuộc nhiều khách. Mỗi biên bản chỉ cho 1 khách.");
+    if (new Set(ls.map(l=>l.sale_id)).size > 1) return toast("Các dòng đã chọn thuộc nhiều sale.");
+    const c = custOf(ls[0].customer_id) || {};
+    const ent = ls.map(l=>l.invoice_entity).find(Boolean) || "TT vina";
+    editDN(null, { sale_id: ls[0].sale_id, customer_id: ls[0].customer_id, entity: ent, note_date: today(), to_name: c.name||c.code||"", address: c.address||"", receiver: c.contact||"", phone: c.phone||"",
+      content:"Xuất kho bán hàng", warehouse: DN_HEAD[ent].warehouse, deliverer: DN_HEAD[ent].deliverer, preparer: DN_HEAD[ent].preparer,
+      lines: ls.map(l=>({ line_id:l.id, item_code:l.item_code||"", item_name:l.invoice_name||l.item_name||"", unit:l.unit||"", qty:dnRemain(l), po:l.po_number||"", note:"" })) });
+  });
+}
+function editDN(id, init){
+  const old = id ? S._dnotes.find(n=>n.id===id) : null;
+  const n = JSON.parse(JSON.stringify(old || init));
+  const dlg = $("#dlg"); dlg.style.maxWidth = "1000px";
+  const v = k => esc(n[k]??"");
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><b>${id?`Sửa biên bản ${esc(n.note_no||"")}`:"Tạo biên bản giao hàng"}</b><button class="b" value="c">✕</button></div>
+    <div class="db"><div class="g">
+      <label>Mẫu công ty<select id="dn_ent">${ENTITIES.map(e=>`<option ${n.entity===e?"selected":""}>${e}</option>`).join("")}</select></label>
+      <label>Ngày giao<input type="date" id="dn_date" value="${v("note_date")}"></label>
+      <label>Số biên bản<input id="dn_no" value="${v("note_no")}" placeholder="để trống: tự đánh số"></label>
+      <label style="grid-column:span 2">Bên nhận hàng / Kính gửi<input id="dn_to" value="${v("to_name")}"></label>
+      <label style="grid-column:span 3">Địa chỉ<input id="dn_addr" value="${v("address")}"></label>
+      <label>Người nhận<input id="dn_recv" value="${v("receiver")}"></label>
+      <label>Điện thoại<input id="dn_phone" value="${v("phone")}"></label>
+      <label>Bộ phận (mẫu TT VINA)<input id="dn_dept" value="${v("department")}"></label>
+      <label>Xuất tại kho (mẫu TTPC)<input id="dn_wh" value="${v("warehouse")}"></label>
+      <label>Nội dung (mẫu TTPC)<input id="dn_content" value="${v("content")}"></label>
+      <label>Người giao hàng<input id="dn_deliv" value="${v("deliverer")}"></label>
+      <label>Người lập phiếu<input id="dn_prep" value="${v("preparer")}"></label>
+    </div>
+    <div class="tw" style="margin-top:10px"><table><thead><tr><th>TT</th><th>Mã hàng</th><th>Tên hàng hóa</th><th>ĐVT</th><th class="n">SL giao</th><th>Số PO</th><th>Ghi chú</th></tr></thead>
+    <tbody>${n.lines.map((x,i)=>`<tr><td>${i+1}</td><td><input data-dl="${i}" data-k="item_code" value="${esc(x.item_code)}" style="width:110px"></td><td><input data-dl="${i}" data-k="item_name" value="${esc(x.item_name)}" style="width:300px"></td><td><input data-dl="${i}" data-k="unit" value="${esc(x.unit)}" style="width:60px"></td><td><input data-dl="${i}" data-k="qty" type="number" step="any" min="0" value="${x.qty}" style="width:80px" ${id?"disabled title=\"Muốn đổi số lượng: xóa biên bản rồi tạo lại\"":""}></td><td><input data-dl="${i}" data-k="po" value="${esc(x.po)}" style="width:110px"></td><td><input data-dl="${i}" data-k="note" value="${esc(x.note)}" style="width:120px"></td></tr>`).join("")}</tbody></table></div>
+    <p class="muted">SL giao mặc định = số còn lại chưa giao. Giao thiếu thì sửa số nhỏ hơn; phần còn lại vẫn chờ giao lần sau. Dòng giao đủ sẽ tự điền ngày giao thực tế.</p><div class="err" id="dn_err"></div></div>
+    <div class="df"><button type="button" class="b p" id="dn_ok">Lưu và in</button></div></form>`;
+  dlg.onclose = () => { dlg.style.maxWidth=""; };
+  dlg.showModal();
+  $("#dn_ent").onchange = e => { const H = DN_HEAD[e.target.value]; $("#dn_wh").value = H.warehouse; $("#dn_deliv").value = H.deliverer; $("#dn_prep").value = H.preparer; };
+  $("#dn_ok").onclick = async () => {
+    dlg.querySelectorAll("[data-dl]").forEach(i => { const x = n.lines[+i.dataset.dl]; x[i.dataset.k] = i.dataset.k==="qty" ? Number(i.value||0) : i.value.trim(); });
+    const lines = n.lines.filter(x => n0(x.qty) > 0);
+    if (!lines.length) { $("#dn_err").textContent = "Chưa có dòng nào có số lượng giao."; return; }
+    const d = $("#dn_date").value; if (!d) { $("#dn_err").textContent = "Nhập ngày giao."; return; }
+    if (!id) { const over = lines.find(x => { const l = S.lines.find(o=>o.id===x.line_id); return l && n0(x.qty) > dnRemain(l); }); if (over) { $("#dn_err").textContent = `Dòng "${over.item_name}" giao nhiều hơn số còn lại chưa giao.`; return; } }
+    const row = { entity:$("#dn_ent").value, note_date:d, note_no:$("#dn_no").value.trim()||null, to_name:$("#dn_to").value.trim(), address:$("#dn_addr").value.trim(), receiver:$("#dn_recv").value.trim(), phone:$("#dn_phone").value.trim(), department:$("#dn_dept").value.trim(), warehouse:$("#dn_wh").value.trim(), content:$("#dn_content").value.trim(), deliverer:$("#dn_deliv").value.trim(), preparer:$("#dn_prep").value.trim(), lines };
+    $("#dn_ok").disabled = true;
+    const w = window.open("", "_blank");
+    let res;
+    if (id) res = await sb.from("delivery_notes").update(row).eq("id",id).select().single();
+    else res = await sb.from("delivery_notes").insert({ ...row, sale_id:n.sale_id, customer_id:n.customer_id }).select().single();
+    if (res.error) { $("#dn_ok").disabled=false; if (w) w.close(); $("#dn_err").textContent = res.error.message.includes("unique") ? "Số biên bản này đã có, chị đổi số khác." : res.error.message; return; }
+    if (!id) {
+      for (const x of lines) {
+        const l = S.lines.find(o=>o.id===x.line_id); if (!l) continue;
+        const dq = n0(l.delivered_qty) + n0(x.qty);
+        const patch = { delivered_qty: dq, ...(dq >= n0(l.qty) ? { delivery_actual: d } : {}) };
+        const r = await sb.from("order_lines").update(patch).eq("id", l.id).select().single();
+        if (r.error) toast("Lỗi cập nhật dòng: "+r.error.message); else Object.assign(l, r.data);
+      }
+      S._dnotes.unshift(res.data); S._gsel?.clear();
+    } else Object.assign(old, res.data);
+    dlg.close(); toast(`Đã lưu biên bản ${res.data.note_no}`);
+    if (w) { w.document.write(dnHtml(res.data)); w.document.close(); }
+    renderDelivery();
+  };
+}
+async function deleteDN(id){
+  const n = S._dnotes.find(x=>x.id===id); if (!n) return;
+  if (!confirm(`Xóa biên bản ${n.note_no}? Số lượng đã giao của các dòng hàng sẽ được trả lại.`)) return;
+  for (const x of n.lines||[]) {
+    const l = S.lines.find(o=>o.id===x.line_id); if (!l) continue;
+    const dq = Math.max(0, n0(l.delivered_qty) - n0(x.qty));
+    const r = await sb.from("order_lines").update({ delivered_qty: dq || null, ...(dq < n0(l.qty) ? { delivery_actual:null } : {}) }).eq("id", l.id).select().single();
+    if (!r.error) Object.assign(l, r.data);
+  }
+  const { error } = await sb.from("delivery_notes").delete().eq("id", id);
+  if (error) return toast(error.message);
+  S._dnotes = S._dnotes.filter(x=>x.id!==id); toast("Đã xóa biên bản"); renderDelivery();
+}
+function printDN(id){
+  const n = S._dnotes.find(x=>x.id===id); if (!n) return;
+  const w = window.open("", "_blank"); if (!w) return toast("Trình duyệt chặn cửa sổ mới, chị cho phép pop-up nhé");
+  w.document.write(dnHtml(n)); w.document.close();
+}
+function dnHtml(n){
+  const H = DN_HEAD[n.entity] || DN_HEAD["TT vina"], base = location.href.replace(/[^/]*$/,"");
+  const [y,m,d] = (n.note_date||today()).split("-");
+  const L = n.lines||[], ttpc = n.entity==="TTPC";
+  const pad = Math.max(0, (ttpc?8:6) - L.length);
+  const css = `@page{size:A4;margin:12mm 10mm}body{font-family:"Times New Roman",Times,serif;font-size:14px;color:#000;margin:0}.wrap{max-width:190mm;margin:0 auto}
+    table{border-collapse:collapse;width:100%}.logo{max-width:120px;max-height:80px}.cn{font-weight:bold;font-size:15px}.inf{font-size:12.5px}
+    h1{text-align:center;font-size:20px;margin:14px 0 4px}.c{text-align:center}.r{text-align:right}
+    .items th,.items td{border:1px solid #000;padding:6px;vertical-align:middle}.items th{font-weight:bold;text-align:center}.items td{height:22px}
+    .sign td{text-align:center;vertical-align:top;font-weight:bold;width:33%}.tools{position:fixed;top:8px;right:8px;font-family:sans-serif}.tools button{font-size:14px;padding:8px 14px;cursor:pointer}@media print{.tools{display:none}}`;
+  const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td>${ttpc?`<td>${esc(x.item_code)}</td><td>${esc(x.item_name)}</td>`:`<td>${esc(x.item_name)}</td><td>${esc(x.item_code)}</td>`}<td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="c">${esc(x.po)}</td><td>${esc(x.note)}</td></tr>`).join("")
+    + Array.from({length:pad},(_,i)=>`<tr><td class="c">${L.length+i+1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
+  const body = ttpc ? `
+    <table style="border:1px solid #000"><tr><td style="width:110px;padding:6px" class="c"><img class="logo" src="${base}${H.logo}"></td>
+      <td style="padding:6px"><div class="cn">${H.name}</div>${H.info.map(t=>`<div class="inf">${t}</div>`).join("")}</td>
+      <td style="width:150px;padding:6px;vertical-align:top" class="c"><b>Mẫu số 02- VT</b><div style="font-size:11px;margin-top:8px">(Ban hành theo Thông tư số 133/2016/TT-BTC ngày 26 tháng 08 năm 2016 của BTC)</div></td></tr></table>
+    <h1>PHIẾU XUẤT KHO KIÊM BIÊN BẢN GIAO HÀNG</h1>
+    <div class="c"><i>Ngày ${d} tháng ${m} năm ${y}</i></div><div class="c"><b>Số: ${esc(n.note_no||"")}</b></div>
+    <div style="margin-top:12px;line-height:1.6"><b>Bên nhận hàng: ${esc(n.to_name||"")}</b><br><b>Địa chỉ: ${esc(n.address||"")}</b><br><b>Người nhận: ${esc(n.receiver||"")}${n.phone?" - ĐT: "+esc(n.phone):""}</b><br><b>Xuất tại kho : ${esc(n.warehouse||"")}</b><br><b>Nội dung : ${esc(n.content||"")}</b></div>
+    <table class="items" style="margin-top:10px"><thead><tr><th style="width:34px">TT</th><th style="width:90px">Mã hàng hóa</th><th>Tên hàng hóa</th><th style="width:60px">Đơn vị tính</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:100px">Ghi chú</th></tr></thead>
+    <tbody>${rows}</tbody><tfoot><tr><td colspan="4" class="c"><b>TỔNG</b></td><td class="c"><b>${num(L.reduce((a,x)=>a+n0(x.qty),0))}</b></td><td></td><td></td></tr></tfoot></table>
+    <table class="sign" style="margin-top:16px"><tr><td>Người giao hàng<br><i style="font-weight:normal">(Ký, họ tên)</i></td><td>Người lập phiếu<br><i style="font-weight:normal">(Ký, họ tên)</i></td><td>Người nhận hàng<br><i style="font-weight:normal">(Ký, họ tên)</i></td></tr>
+    <tr><td style="padding-top:70px">${esc(n.deliverer||"")}</td><td style="padding-top:70px">${esc(n.preparer||"")}</td><td style="padding-top:70px"></td></tr></table>`
+  : `
+    <table><tr><td style="width:150px" class="c"><img class="logo" src="${base}${H.logo}"></td>
+      <td><div class="cn">${H.name}</div>${H.info.map(t=>`<div class="inf"><b>${t}</b></div>`).join("")}</td></tr></table>
+    <h1>BIÊN BẢN GIAO HÀNG</h1>
+    <table class="items" style="margin-top:8px"><tr><td style="border-right:0"><b>Kính gửi : ${esc(n.to_name||"")}</b></td><td style="width:90px"><b>Ngày giao</b></td><td style="width:110px">${d}/${m}/${y}</td></tr>
+      <tr><td><b>Địa chỉ : ${esc(n.address||"")}</b></td><td><b>Bộ phận</b></td><td>${esc(n.department||"")}</td></tr>
+      <tr><td><b>Người nhận: ${esc(n.receiver||"")}</b></td><td><b>Số BB</b></td><td>${esc(n.note_no||"")}</td></tr>
+      <tr><td><b>Điện thoại: ${esc(n.phone||"")}</b></td><td></td><td></td></tr></table>
+    <div style="margin:6px 0 2px"><b><i>Nội dung hàng hóa:</i></b></div>
+    <table class="items"><thead><tr><th style="width:34px">STT</th><th>Tên hàng hóa</th><th style="width:110px">Mã hàng hóa</th><th style="width:60px">ĐVT</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:110px">Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>
+    <div style="font-size:12.5px;margin-top:4px">Biên bản giao nhận được làm thành 02 bản, bên giao giữ 01 bản, bên nhận giữ 01 bản.</div>
+    <table class="sign" style="margin-top:16px"><tr><td style="width:50%">ĐẠI DIỆN BÊN GIAO HÀNG</td><td style="width:50%">ĐẠI DIỆN BÊN NHẬN HÀNG</td></tr>
+    <tr><td style="padding-top:80px">${esc(n.deliverer||"")}</td><td style="padding-top:80px"></td></tr></table>`;
+  return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>BBGH ${esc(n.note_no||"")} ${esc(n.to_name||"")}</title><style>${css}</style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div><div class="wrap">${body}</div><script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+}
+
 // ===== Khung =====
 function render(){
-  let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
+  let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
   if (seeBuy()) tabs.push(["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"],["kho","Kho / Sapo"]);
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
   if (isAdmin()) tabs.splice(tabs.length-1, 0, ["acct","Kế toán"]);
@@ -208,7 +384,7 @@ function render(){
   </header>
   <main id="main"></main>
   <dialog id="dlg"></dialog>`;
-  ({orders:renderOrders, customers:renderCustomers, revenue:renderRevenue, ck:renderCK, quotes:renderQuotes, buylk:()=>renderBuy("lk"), acct:renderAcct, buykhac:()=>renderBuy("khac"), admin:renderAdmin, kho:renderKho})[S.tab]();
+  ({giao:renderDelivery, orders:renderOrders, customers:renderCustomers, revenue:renderRevenue, ck:renderCK, quotes:renderQuotes, buylk:()=>renderBuy("lk"), acct:renderAcct, buykhac:()=>renderBuy("khac"), admin:renderAdmin, kho:renderKho})[S.tab]();
 }
 
 const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
