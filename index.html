@@ -117,6 +117,9 @@ document.addEventListener("input", e => {
   try { el.setSelectionRange(i,i); } catch(_){}
 }, true);
 const isInvoiced = l => (l.invoice_status||"").toLowerCase().startsWith("đã xuất") || (!!l.invoice_date && !l.invoice_status);
+// Doanh số: có HĐ -> ngày xuất HĐ; khách không lấy HĐ -> chỉ khi đã thanh toán, theo ngày khách TT
+const dsDate = l => isInvoiced(l) ? l.invoice_date : (l.no_invoice && l.paid ? l.paid_date : null);
+const dsKind = l => isInvoiced(l) ? (l.invoice_entity||"") : (l.no_invoice ? "noinv" : "");
 
 async function callAdmin(body){
   const { data, error } = await sb.functions.invoke("admin-users",{ body });
@@ -265,7 +268,7 @@ function renderOrders(){
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
-          <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
+          <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:l.no_invoice?`<span class="tag">Không lấy HĐ</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
           <td>${esc(l.supplier_name)}${l.kho_ask?` <span class="tag bad" title="${esc(l.kho_note||"")}">Kho hỏi</span>`:""}</td>
           <td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)||"Đã TT"}</span>`:""}</td>
           <td>${l.ck_month?`<span class="tag">T${l.ck_month.slice(5,7)}/${l.ck_month.slice(0,4)}</span>`:""}</td>
@@ -287,7 +290,7 @@ const LINE_FIELDS = [
   ["Giá nhập (1 đơn vị)", [["cost_vn","Hàng mua tại VN","num"],["cost_cn_ship","China - có vc","num"],["cost_cn_noship","China - chưa vc","num"]]],
   ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc","text"]]],
   ["Khách hàng thanh toán", [["customer_status","Tình trạng","sel:"+CUST_STATUS.join("|")],["payment_method","Hình thức thanh toán","text"],["paid","Khách đã thanh toán","bool"],["paid_date","Ngày khách thanh toán","date"]]],
-  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","text"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
+  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["no_invoice","Khách không lấy HĐ (tiền mặt)","yn"],["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","text"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
   ["Nhà cung cấp", [["supplier_name","Tên NCC","text"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_status","Trạng thái TT NCC","text"],["supplier_payment_method","Hình thức TT","text"],["input_invoice","Đầu vào hóa đơn","text"],["import_entity","Nhập chính ngạch cho","sel:"+ENTITIES.join("|")]]],
   ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
 ];
@@ -300,6 +303,7 @@ function editLine(id, after){
     const v = l[k];
     if (ACCT_ONLY.includes(k) && !canAcct()) return `<label>${label}<input value="${t==="date"?fmtD(v):esc(v??"")}" disabled title="Kế toán cập nhật"></label>`;
     if (t==="cust") return `<label>${label} *<select name="${k}">${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
+    if (t==="yn") return `<label>${label}<select name="${k}"><option value="false">Không (lấy HĐ)</option><option value="true" ${v?"selected":""}>Có, không lấy HĐ</option></select></label>`;
     if (t==="bool") return `<label>${label}<select name="${k}"><option value="false">Chưa</option><option value="true" ${v?"selected":""}>Đã thanh toán</option></select></label>`;
     if (t.startsWith("sel:")) return `<label>${label}<select name="${k}"><option value=""></option>${t.slice(4).split("|").map(o=>`<option ${v===o?"selected":""}>${o}</option>`).join("")}</select></label>`;
     return `<label>${label}${k==="item_name"||k==="order_date"?" *":""}<input name="${k}" ${t==="num"?'type="text" inputmode="decimal" data-money':`type="${t}"`} value="${t==="num"?fmtMoney(v):esc(v??"")}"></label>`;
@@ -326,7 +330,7 @@ function editLine(id, after){
       if (ACCT_ONLY.includes(k) && !canAcct()) return;
       let v = fd.get(k);
       if (t==="num") v = parseMoney(v);
-      else if (t==="bool") v = v==="true";
+      else if (t==="bool"||t==="yn") v = v==="true";
       else if (t==="cust") v = v?Number(v):null;
       else v = (v||"").trim()||null;
       o[k]=v;
@@ -378,7 +382,7 @@ function lineToRow(l){
     "Ngày nhận":fmtD(l.order_date), "Sale":userLabel(l.sale_id), "Khách":custOf(l.customer_id)?.code||"", "Tên hàng hóa":l.item_name, "Mã hàng":l.item_code||"", "Tên xuất HĐ":l.invoice_name||"",
     "Giá nhập VN":l.cost_vn, "China có vc":l.cost_cn_ship, "China chưa vc":l.cost_cn_noship, "ĐVT":l.unit, "Số lượng":l.qty, "Giá bán":l.price, "Thành tiền":l.amount,
     "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":l.customer_status, "Hình thức TT":l.payment_method, "Số PO":l.po_number,
-    "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
+    "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "Phí ủy thác":l.cost_entrust, "Nhập chính ngạch cho":l.import_entity||"", "CP đầu vào":l.cost_input,
     "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN/giá bán %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
   };
@@ -940,7 +944,7 @@ const isKetoan = () => S.profile?.role === "ketoan";
 const canAcct = () => ["admin","ketoan"].includes(S.profile?.role);
 const DEFAULT_VAT = 8;
 const lineVat = l => Math.round(n0(l.amount) * n0(l.vat_rate ?? DEFAULT_VAT) / 100);
-const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["dauvao","Đầu vào HĐ"],["congno","Công nợ khách"]];
+const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv","Không lấy HĐ"],["dauvao","Đầu vào HĐ"],["congno","Công nợ khách"]];
 function acctBase(){
   const f = S.filters;
   return S.lines.filter(l => !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" &&
@@ -955,9 +959,9 @@ function renderAcct(){
   const ck = l => `<td><input type="checkbox" data-sel="${l.id}" ${sel.has(l.id)?"checked":""}></td>`;
   const common = l => `<td>${esc(custOf(l.customer_id)?.code||"")}</td><td>${esc(userLabel(l.sale_id))}</td>`;
   if (f.atab==="cho") {
-    rows = base.filter(l => !isInvoiced(l) && (!f.adeliv || l.delivery_actual));
+    rows = base.filter(l => !isInvoiced(l) && !l.no_invoice && (!f.adeliv || l.delivery_actual));
     extraBar = `<label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="a_deliv" ${f.adeliv?"checked":""}> Chỉ dòng đã giao</label>`;
-    actions = canAcct() ? `<button class="b p" id="a_inv" ${sel.size?"":"disabled"}>Xuất HĐ cho ${sel.size} dòng đã chọn</button>` : "";
+    actions = canAcct() ? `<button class="b p" id="a_inv" ${sel.size?"":"disabled"}>Xuất HĐ cho ${sel.size} dòng đã chọn</button> <button class="b" id="a_noinv" ${sel.size?"":"disabled"}>Khách không lấy HĐ (${sel.size})</button>` : "";
     cols = `<th></th><th>Ngày giao</th><th>Ngày nhận</th><th>Khách</th><th>Sale</th><th>Tên hàng xuất HĐ</th><th>Số PO</th><th>Bên xuất</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Đơn giá</th><th class="n">Thành tiền</th><th>NCC</th><th>Đầu vào</th><th>TT khách</th>`;
     rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.delivery_actual)}</td><td>${fmtD(l.order_date)}</td>${common(l)}<td style="white-space:normal">${esc(l.invoice_name||"")}</td><td>${esc(l.po_number||"")}</td><td>${esc(l.invoice_entity||"")}</td>
       <td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td><td>${esc(l.supplier_name||"")}</td><td>${esc(l.input_invoice||"")}</td><td>${esc(l.customer_status||"")}</td></tr>`;
@@ -968,6 +972,12 @@ function renderAcct(){
     cols = `<th></th><th>Ngày xuất</th><th>Số HĐ</th><th>Bên xuất</th><th>Khách</th><th>Sale</th><th>Số PO</th><th>Tên hàng xuất HĐ</th><th class="n">SL</th><th class="n">Đơn giá</th><th class="n">Thành tiền</th><th class="n">VAT %</th><th class="n">Tiền VAT</th><th class="n">Tổng tiền</th><th>Khách TT</th>`;
     rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.invoice_date)}</td><td>${esc(l.invoice_no||"")}</td><td>${esc(l.invoice_entity||"")}</td>${common(l)}<td>${esc(l.po_number||"")}</td><td style="white-space:normal;min-width:160px">${esc(l.invoice_name||l.item_name)}</td>
       <td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td><td class="n">${l.vat_rate??DEFAULT_VAT}</td><td class="n">${num(lineVat(l))}</td><td class="n"><b>${num(n0(l.amount)+lineVat(l))}</b></td><td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)}</span>`:""}</td></tr>`;
+  } else if (f.atab==="noinv") {
+    rows = base.filter(l => !isInvoiced(l) && l.no_invoice && (f.apaid==="yes" ? l.paid : !l.paid));
+    extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán (đã tính doanh số)</option></select></label>`;
+    actions = canAcct() ? (f.apaid==="yes" ? `<button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách đã thanh toán (${sel.size})</button> <button class="b" id="a_backinv" ${sel.size?"":"disabled"}>Chuyển về Chờ xuất HĐ (${sel.size})</button>`) : "";
+    cols = `<th></th><th>Ngày nhận</th><th>Ngày giao</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Đơn giá</th><th class="n">Thành tiền</th><th>Hình thức TT</th><th>Ngày khách TT</th>`;
+    rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${fmtD(l.delivery_actual)}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n"><b>${num(l.amount)}</b></td><td>${esc(l.payment_method||"")}</td><td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)}</span>`:""}</td></tr>`;
   } else if (f.atab==="dauvao") {
     const t = f.ainput || "can";
     rows = base.filter(l => { const v=(l.input_invoice||"").trim().toLowerCase(); if (t==="can") return v==="có"||v==="co"||v==="ttpc"; if (t==="ttpc") return v==="ttpc"; if (t==="co") return v==="có"||v==="co"; return v===""||v==="không"||v==="khong"; })
@@ -992,7 +1002,7 @@ function renderAcct(){
   rows.sort((a,b)=> f.atab==="da"||f.atab==="congno" ? (b.invoice_date||"").localeCompare(a.invoice_date||"") || String(a.invoice_no||"").localeCompare(String(b.invoice_no||"")) : (b.order_date||"").localeCompare(a.order_date||""));
   const ids = new Set(rows.map(l=>l.id)); [...sel].forEach(id=>{ if(!ids.has(id)) sel.delete(id); });
   const shown = rows.slice(0,1500);
-  const tot = rows.reduce((a,l)=>a+n0(l.amount),0), totVat = rows.reduce((a,l)=>a+lineVat(l),0);
+  const tot = rows.reduce((a,l)=>a+n0(l.amount),0), totVat = f.atab==="noinv" ? 0 : rows.reduce((a,l)=>a+lineVat(l),0);
   const selRows = rows.filter(l=>sel.has(l.id)), selTot = selRows.reduce((a,l)=>a+n0(l.amount),0);
   $("#main").innerHTML = `<div class="card">
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
@@ -1065,12 +1075,14 @@ function renderAcct(){
   $("#a_pay") && ($("#a_pay").onclick = () => {
     const dlg=$("#dlg"); dlg.style.maxWidth="420px";
     dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Khách đã thanh toán ${sel.size} dòng</b><button class="b" value="c">✕</button></div>
-      <div class="db"><label>Ngày khách thanh toán <input type="date" id="py_date" value="${today()}"></label><p class="muted">Tổng ${num(selRows.reduce((a,l)=>a+n0(l.amount)+lineVat(l),0))} (đã gồm VAT)</p></div>
+      <div class="db"><label>Ngày khách thanh toán <input type="date" id="py_date" value="${today()}"></label>${f.atab==="noinv"?`<label>Hình thức thanh toán<input id="py_m" value="Tiền mặt"></label><p class="muted">Tổng ${num(selTot)} (không HĐ, không VAT). Sau khi lưu, các dòng này được tính vào doanh số tháng của ngày thanh toán.</p>`:`<p class="muted">Tổng ${num(selRows.reduce((a,l)=>a+n0(l.amount)+lineVat(l),0))} (đã gồm VAT)</p>`}</div>
       <div class="df"><button type="button" class="b p" id="py_ok">Lưu</button></div></form>`;
     dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal();
-    $("#py_ok").onclick = async () => { $("#py_ok").disabled=true; await apply({ paid:true, paid_date:$("#py_date").value||today() }, "Đã ghi nhận thanh toán {n} dòng"); dlg.close(); };
+    $("#py_ok").onclick = async () => { $("#py_ok").disabled=true; await apply({ paid:true, paid_date:$("#py_date").value||today(), ...($("#py_m")?{payment_method:$("#py_m").value.trim()||null}:{}) }, "Đã ghi nhận thanh toán {n} dòng"); dlg.close(); };
   });
   $("#a_unpay") && ($("#a_unpay").onclick = () => apply({ paid:false, paid_date:null }, "Đã bỏ đánh dấu {n} dòng"));
+  $("#a_noinv") && ($("#a_noinv").onclick = () => { if (confirm(`Đánh dấu ${sel.size} dòng là khách không lấy hóa đơn? Các dòng sẽ chuyển sang mục "Không lấy HĐ" và chỉ tính doanh số khi khách đã thanh toán.`)) apply({ no_invoice:true }, "Đã chuyển {n} dòng sang Không lấy HĐ"); });
+  $("#a_backinv") && ($("#a_backinv").onclick = () => apply({ no_invoice:false }, "Đã chuyển {n} dòng về Chờ xuất HĐ"));
 }
 
 // ===== Doanh thu =====
@@ -1083,16 +1095,16 @@ function renderRevenue(){
   const days = [...new Set(inMonth.map(l=>l.order_date))].sort().reverse();
   const dayTotal = (d,sid) => inMonth.filter(l=>l.order_date===d && (!sid||l.sale_id===sid)).reduce((a,l)=>a+n0(l.amount),0);
   // Doanh số tháng (hàng đã xuất HĐ, theo tháng xuất)
-  const inv = mine.filter(l=>isInvoiced(l) && l.invoice_date && l.invoice_date.startsWith(f.ryear));
+  const inv = mine.filter(l=>{ const d=dsDate(l); return d && d.startsWith(f.ryear); });
   const months = Array.from({length:12},(_,i)=>`${f.ryear}-${String(i+1).padStart(2,"0")}`);
-  const monthTotal = (m,sid,ent) => inv.filter(l=>ym(l.invoice_date)===m && (!sid||l.sale_id===sid) && (!ent||l.invoice_entity===ent)).reduce((a,l)=>a+n0(l.amount),0);
+  const monthTotal = (m,sid,ent) => inv.filter(l=>ym(dsDate(l))===m && (!sid||l.sale_id===sid) && (!ent||dsKind(l)===ent)).reduce((a,l)=>a+n0(l.amount),0);
   // Theo khách x 12 tháng (đã xuất HĐ)
   const custIds = [...new Set(inv.map(l=>l.customer_id))];
-  const custRows = custIds.map(cid => ({ cid, vals: months.map(m=>inv.filter(l=>l.customer_id===cid && ym(l.invoice_date)===m).reduce((a,l)=>a+n0(l.amount),0)) }))
+  const custRows = custIds.map(cid => ({ cid, vals: months.map(m=>inv.filter(l=>l.customer_id===cid && ym(dsDate(l))===m).reduce((a,l)=>a+n0(l.amount),0)) }))
     .map(r=>({...r, total:r.vals.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.total-a.total);
   const monthSum = inMonth.reduce((a,l)=>a+n0(l.amount),0);
   const invMonth = monthTotal(f.rmonth);
-  const gp = inv.filter(l=>ym(l.invoice_date)===f.rmonth).reduce((a,l)=>a+grossProfit(l),0);
+  const gp = inv.filter(l=>ym(dsDate(l))===f.rmonth).reduce((a,l)=>a+grossProfit(l),0);
   const todaySum = mine.filter(l=>l.order_date===today()).reduce((a,l)=>a+n0(l.amount),0);
   $("#main").innerHTML = `
   <div class="card"><div class="bar">
@@ -1104,7 +1116,7 @@ function renderRevenue(){
   <div class="kpis">
     <div class="kpi"><div class="l">Doanh thu hôm nay (ngày nhận)</div><div class="v">${num(todaySum)}</div></div>
     <div class="kpi"><div class="l">Doanh thu tháng ${f.rmonth.slice(5)} (ngày nhận)</div><div class="v">${num(monthSum)}</div></div>
-    <div class="kpi"><div class="l">Doanh số tháng ${f.rmonth.slice(5)} (đã xuất HĐ)</div><div class="v">${num(invMonth)}</div></div>
+    <div class="kpi"><div class="l">Doanh số tháng ${f.rmonth.slice(5)} (đã xuất HĐ + không HĐ đã TT)</div><div class="v">${num(invMonth)}</div></div>
     <div class="kpi"><div class="l">Lãi gộp tạm tính tháng ${f.rmonth.slice(5)}</div><div class="v">${num(gp)}</div></div>
   </div></div>
 
@@ -1113,10 +1125,10 @@ function renderRevenue(){
   <tbody>${days.map(d=>`<tr><td>${fmtD(d)}</td>${sales.map(s=>`<td class="n">${num(dayTotal(d,s.id))}</td>`).join("")}${sales.length>1?`<td class="n"><b>${num(dayTotal(d))}</b></td>`:""}</tr>`).join("") || `<tr><td class="muted">Chưa có đơn trong tháng</td></tr>`}</tbody>
   <tfoot><tr><td>Tổng</td>${sales.map(s=>`<td class="n">${num(inMonth.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`).join("")}${sales.length>1?`<td class="n">${num(monthSum)}</td>`:""}</tr></tfoot></table></div></div>
 
-  <div class="card"><h3 style="margin-top:0">Doanh số sale năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(chỉ hàng đã xuất hóa đơn, theo tháng xuất)</span></h3>
-  <div class="tw"><table><thead><tr><th>Tháng</th>${sales.map(s=>`<th class="n">${esc(s.full_name)}</th>`).join("")}<th class="n">TTPC</th><th class="n">TT vina</th><th class="n">Tổng</th></tr></thead>
-  <tbody>${months.map(m=>`<tr><td>T${m.slice(5)}</td>${sales.map(s=>`<td class="n">${num(monthTotal(m,s.id))}</td>`).join("")}<td class="n">${num(monthTotal(m,null,"TTPC"))}</td><td class="n">${num(monthTotal(m,null,"TT vina"))}</td><td class="n"><b>${num(monthTotal(m))}</b></td></tr>`).join("")}</tbody>
-  <tfoot><tr><td>Cả năm</td>${sales.map(s=>`<td class="n">${num(inv.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`).join("")}<td class="n">${num(inv.filter(l=>l.invoice_entity==="TTPC").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>l.invoice_entity==="TT vina").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.reduce((a,l)=>a+n0(l.amount),0))}</td></tr></tfoot></table></div></div>
+  <div class="card"><h3 style="margin-top:0">Doanh số sale năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(hàng đã xuất HĐ theo tháng xuất; hàng khách không lấy HĐ tính khi đã thanh toán, theo tháng thanh toán)</span></h3>
+  <div class="tw"><table><thead><tr><th>Tháng</th>${sales.map(s=>`<th class="n">${esc(s.full_name)}</th>`).join("")}<th class="n">TTPC</th><th class="n">TT vina</th><th class="n">Không HĐ</th><th class="n">Tổng</th></tr></thead>
+  <tbody>${months.map(m=>`<tr><td>T${m.slice(5)}</td>${sales.map(s=>`<td class="n">${num(monthTotal(m,s.id))}</td>`).join("")}<td class="n">${num(monthTotal(m,null,"TTPC"))}</td><td class="n">${num(monthTotal(m,null,"TT vina"))}</td><td class="n">${num(monthTotal(m,null,"noinv"))}</td><td class="n"><b>${num(monthTotal(m))}</b></td></tr>`).join("")}</tbody>
+  <tfoot><tr><td>Cả năm</td>${sales.map(s=>`<td class="n">${num(inv.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`).join("")}<td class="n">${num(inv.filter(l=>dsKind(l)==="TTPC").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>dsKind(l)==="TT vina").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>dsKind(l)==="noinv").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.reduce((a,l)=>a+n0(l.amount),0))}</td></tr></tfoot></table></div></div>
 
   <div class="card"><h3 style="margin-top:0">Doanh số theo khách năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(đã xuất HĐ)</span></h3>
   <div class="tw"><table><thead><tr><th>Khách</th>${viewAll()?"<th>Sale</th>":""}${months.map(m=>`<th class="n">T${m.slice(5)}</th>`).join("")}<th class="n">Tổng</th></tr></thead>
@@ -1129,7 +1141,7 @@ function renderRevenue(){
 function exportRevenue(){
   const { sales, days, dayTotal, months, monthTotal, custRows } = S._rev, f=S.filters;
   const daily = days.map(d=>{ const r={"Ngày":fmtD(d)}; sales.forEach(s=>r[s.full_name]=dayTotal(d,s.id)); r["Tổng"]=dayTotal(d); return r; });
-  const monthly = months.map(m=>{ const r={"Tháng":"T"+m.slice(5)}; sales.forEach(s=>r[s.full_name]=monthTotal(m,s.id)); r.TTPC=monthTotal(m,null,"TTPC"); r["TT vina"]=monthTotal(m,null,"TT vina"); r["Tổng"]=monthTotal(m); return r; });
+  const monthly = months.map(m=>{ const r={"Tháng":"T"+m.slice(5)}; sales.forEach(s=>r[s.full_name]=monthTotal(m,s.id)); r.TTPC=monthTotal(m,null,"TTPC"); r["TT vina"]=monthTotal(m,null,"TT vina"); r["Không HĐ"]=monthTotal(m,null,"noinv"); r["Tổng"]=monthTotal(m); return r; });
   const byCust = custRows.map(x=>{ const r={"Khách":custOf(x.cid)?.code, "Sale":userLabel(custOf(x.cid)?.sale_id)}; months.forEach((m,i)=>r["T"+m.slice(5)]=x.vals[i]); r["Tổng"]=x.total; return r; });
   downloadXlsx([["Doanh thu ngày "+f.rmonth, daily],["Doanh số tháng "+f.ryear, monthly],["Theo khách "+f.ryear, byCust]], `bao-cao-doanh-thu-${f.rmonth}.xlsx`);
 }
