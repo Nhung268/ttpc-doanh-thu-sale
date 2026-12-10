@@ -932,7 +932,7 @@ async function renderQuotes(){
       ${viewAll()?`<td>${esc(userLabel(q.sale_id))}</td>`:""}<td>${esc(q.company)}</td><td class="n">${num(q.total)}</td>
       <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.with_stamp?`<span class="tag bad">Có dấu</span>`:""} ${q.locked?`<span class="tag">🔒 Đã khóa</span>`:""}</td>
       <td><button class="b" onclick="editQuote(${q.id})">Mở</button> <button class="b" onclick="printQuote(${q.id})">In / PDF</button>
-        ${canEdit()?`<button class="b" onclick="copyQuote(${q.id})">Nhân bản</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Chưa có báo giá.</td></tr>`}</tbody></table></div></div>`;
+        ${canEdit()?`<button class="b" onclick="copyQuote(${q.id})" title="Cùng hàng, để sửa giá (bản cũ tự hủy khi bản này thành đơn)">Nhân bản</button> <button class="b" onclick="copyQuote(${q.id},true)" title="Phiếu mới cùng khách, cùng người nhận, hàng để trống">+ Cùng khách</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Chưa có báo giá.</td></tr>`}</tbody></table></div></div>`;
   const bind = (id,key) => { const el=$("#"+id); if(el) el.onchange = () => { f[key]=el.value; if(key==="qsale") f.qcust=""; renderQuotes(); }; };
   bind("q_sale","qsale"); bind("q_cust","qcust"); bind("q_comp","qcomp"); bind("q_status","qstatus"); bind("q_month","qmonth");
   const qq=$("#q_q"); qq.oninput=()=>{ clearTimeout(qq._t); qq._t=setTimeout(()=>{ f.qq=qq.value; renderQuotes().then(()=>{ const n=$("#q_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); }); },300); };
@@ -1091,7 +1091,7 @@ async function editQuote(id){
     <div class="df" style="flex-wrap:wrap">
       ${id&&!ro&&!q.locked?`<button type="button" class="b d" id="qdel" style="margin-right:auto">Xóa</button>`:""}
       ${id&&q.locked&&isAdmin()?`<button type="button" class="b" id="qunlock" style="margin-right:auto">🔓 Mở khóa</button>`:""}
-      ${id&&canEdit()?`<button type="button" class="b" id="qcopy">Nhân bản</button>`:""}
+      ${id&&canEdit()?`<button type="button" class="b" id="qcopy" title="Cùng hàng, để sửa giá">Nhân bản</button> <button type="button" class="b" id="qnew" title="Phiếu mới cùng khách, hàng để trống">Phiếu mới cùng khách</button>`:""}
       ${id?`<button type="button" class="b" id="qprint">In / PDF</button>`:""}
       ${!ro&&q.status!=="chot"?`<button type="button" class="b" id="qconv">Chuyển thành đơn hàng</button>`:""}
       ${!ro?`<button type="button" class="b p" id="qsave">Lưu</button>`:""}
@@ -1180,6 +1180,7 @@ async function editQuote(id){
     $("#qbulk") && ($("#qbulk").onclick = () => { readHead(); quoteBulkFill(q, () => draw()); });
     $("#qsave") && ($("#qsave").onclick = () => save());
     $("#qcopy") && ($("#qcopy").onclick = () => { dlg.close(); copyQuote(q.id); });
+    $("#qnew") && ($("#qnew").onclick = () => { dlg.close(); copyQuote(q.id, true); });
     $("#qunlock") && ($("#qunlock").onclick = async () => {
       if (!confirm("Mở khóa báo giá này để sửa? Phần mềm sẽ ghi lại người mở khóa.")) return;
       const { data, error } = await sb.from("quotes").update({ locked:false }).eq("id",q.id).select().single();
@@ -1249,14 +1250,16 @@ function shrinkImage(file, max){
     img.src = url;
   });
 }
-async function copyQuote(id){
+async function copyQuote(id, fresh){
   const q = await getQuote(id); if (!q) return;
   const { id:_, created_at, updated_at, converted_at, locked, locked_at, unlocked_by, unlocked_at, approved_at, approved_by, approval_requested, ...rest } = q;
   const o = { ...rest, copied_from:q.id, quote_no:null, quote_date:today(), status:"nhap", sale_id: isAdmin() ? q.sale_id : S.me.id };
+  // Phiếu mới cùng khách: giữ khách, công ty, người nhận, điều khoản, VAT; bỏ hàng; không nối chuỗi nhân bản (không bị tự hủy khi bản kia thành đơn)
+  if (fresh) { o.copied_from = null; o.lines = []; o.with_stamp = false; o.total = 0; }
   o.quote_no = suggestQuoteNo(o);
   const { data, error } = await sb.from("quotes").insert(o).select().single();
   if (error) { toast(error.message); return; }
-  const { lines, terms, note, ...b } = data; S._quotes.unshift(b); toast("Đã nhân bản thành "+data.quote_no); editQuote(data.id);
+  const { lines, terms, note, ...b } = data; S._quotes.unshift(b); toast((fresh?"Đã tạo phiếu mới ":"Đã nhân bản thành ")+data.quote_no); editQuote(data.id);
 }
 function convertQuote(id){
   const dlg=$("#dlg");
