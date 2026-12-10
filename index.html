@@ -34,6 +34,9 @@ tr.sel td{background:#fff8e1}
 tbody tr:hover td{background:#f9fafb}
 tfoot td{font-weight:600;background:#f9fafb;position:sticky;bottom:0}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eef2f7}
+.dwrap{position:relative;display:block}.dwrap input.dmy{width:100%;box-sizing:border-box;padding-right:30px}
+.dwrap input[type=date]{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:26px;height:26px;min-width:0;opacity:0;padding:0;border:0;cursor:pointer}
+.dwrap::after{content:"";position:absolute;right:9px;top:50%;width:14px;height:14px;transform:translateY(-50%);pointer-events:none;opacity:.6;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23333' stroke-width='2'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E")}
 .tag.ok{background:#dcfce7;color:var(--ok)}.tag.warn{background:#fef3c7;color:var(--warn)}.tag.bad{background:#fee2e2;color:var(--bad)}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
@@ -68,6 +71,12 @@ const EMAIL_DOMAIN = "ttpc.app";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const CUST_STATUS = ["Công nợ","Đã có PO","Đã thanh toán","Hủy PO"];
+const PAY_METHODS = ["Tiền mặt","CK công ty","CK cá nhân"];
+const SHIP_METHODS = ["CPN","Xe ôm","Xe tải","Đến lấy","Gửi xe"];
+const GOODS_STATUS = ["Chờ giao","Chờ test mẫu","Đã giao"];
+// Tình trạng thanh toán tự theo ngày thanh toán (kế toán nhập)
+const custPay = l => l.customer_status==="Hủy PO" ? "Hủy PO" : l.paid ? "Đã thanh toán" : "Chưa thanh toán";
+const suppPay = l => (l.supplier_paid_date || l.supplier_status==="Đã thanh toán") ? "Đã thanh toán" : "Chưa thanh toán";
 const ENTITIES = ["TTPC","TT vina"];
 const PRICING = {khong:"Không có gì", chiet_khau:"Chiết khấu %", gui_gia:"Gửi giá", nhan_gia:"Tỉ lệ nhân giá"};
 const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", truongphong:"Trưởng phòng KD (xem mọi sale)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
@@ -105,6 +114,28 @@ const lnCell = (v, min=0) => v===null||!isFinite(v) ? "<td></td>" : `<td class="
 // Ô số tiền có dấu chấm ngăn cách
 const fmtMoney = v => (v===null||v===undefined||v==="") ? "" : Number(v).toLocaleString("vi-VN",{maximumFractionDigits:2});
 const parseMoney = v => { v=String(v??"").trim().replace(/\./g,"").replace(",","."); return v===""||isNaN(Number(v)) ? null : Number(v); };
+// Ô ngày luôn hiện dd/mm/yyyy (trình duyệt tiếng Anh tự hiện mm/dd/yyyy): ô chữ hiển thị + ô date ẩn giữ giá trị yyyy-mm-dd
+const isoToDmy = v => /^\d{4}-\d{2}-\d{2}$/.test(v||"") ? v.slice(8,10)+"/"+v.slice(5,7)+"/"+v.slice(0,4) : "";
+const dmyToIso = t => { t = String(t||"").trim(); if (!t) return ""; const m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/) || t.match(/^(\d{2})(\d{2})(\d{4})$/); if (!m) return null;
+  let [, d, mo, y] = m; if (y.length===2) y = "20"+y; const iso = `${y}-${mo.padStart(2,"0")}-${d.padStart(2,"0")}`; const dt = new Date(iso+"T00:00:00"); return isNaN(dt) || dt.getDate()!==+d || dt.getMonth()+1!==+mo ? null : iso; };
+const VDESC = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+function enhanceDate(el){
+  el.dataset.dmy = "1";
+  const w = document.createElement("span"); w.className = "dwrap";
+  if (el.style.width) { w.style.width = el.style.width; w.style.display = "inline-block"; el.style.width = ""; }
+  const t = document.createElement("input"); t.type = "text"; t.className = "dmy"; t.placeholder = "dd/mm/yyyy"; t.autocomplete = "off"; t.inputMode = "numeric";
+  el.parentNode.insertBefore(w, el); w.appendChild(t); w.appendChild(el);
+  const show = () => { t.value = isoToDmy(VDESC.get.call(el)); t.disabled = el.disabled; t.readOnly = el.readOnly; t.style.borderColor = ""; };
+  Object.defineProperty(el, "value", { configurable:true, get(){ return VDESC.get.call(this); }, set(v){ VDESC.set.call(this, v); show(); } });
+  show();
+  el.addEventListener("change", show); el.addEventListener("input", show);
+  el.addEventListener("click", () => { try { el.showPicker(); } catch(_){} });
+  t.addEventListener("change", () => { const iso = dmyToIso(t.value); if (iso===null) { t.style.borderColor = "var(--bad)"; t.title = "Nhập ngày dạng dd/mm/yyyy"; return; }
+    VDESC.set.call(el, iso); show(); el.dispatchEvent(new Event("input", { bubbles:true })); el.dispatchEvent(new Event("change", { bubbles:true })); });
+  new MutationObserver(show).observe(el, { attributes:true, attributeFilter:["disabled","readonly"] });
+}
+const enhanceDates = () => document.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhanceDate);
+new MutationObserver(enhanceDates).observe(document.documentElement, { childList:true, subtree:true });
 // Không định dạng lại khi đang gõ (tránh xung đột bộ gõ tiếng Việt làm nhảy số); chỉ thêm dấu chấm khi rời ô
 document.addEventListener("focusout", e => {
   const el = e.target; if (!el.matches || !el.matches("input[data-money]")) return;
@@ -152,12 +183,15 @@ async function fetchAllLines(){
   return all;
 }
 async function loadAll(){
-  const [c, p, lines] = await Promise.all([
+  const [c, p, lines, su, st] = await Promise.all([
     sb.from("customers").select("*").order("code"),
     sb.from("profiles").select("*").order("full_name"),
-    fetchAllLines()
+    fetchAllLines(),
+    sb.from("suppliers").select("*").order("code"),
+    sb.from("app_settings").select("*")
   ]);
   S.customers = c.data||[]; S.profiles = p.data||[]; S.lines = lines; S._dnotes = null;
+  S.suppliers = su.data||[]; S.settings = Object.fromEntries((st.data||[]).map(r=>[r.key, r.value]));
 }
 
 async function renderLogin(){
@@ -366,7 +400,7 @@ function dnHtml(n){
 
 // ===== Khung =====
 function render(){
-  let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
+  let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["ncc","Nhà cung cấp"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
   if (seeBuy()) tabs.push(["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"],["kho","Kho / Sapo"]);
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
   if (isAdmin()) tabs.splice(tabs.length-1, 0, ["acct","Kế toán"]);
@@ -380,7 +414,7 @@ function render(){
   </header>
   <main id="main"></main>
   <dialog id="dlg"></dialog>`;
-  ({giao:renderDelivery, orders:renderOrders, customers:renderCustomers, revenue:renderRevenue, ck:renderCK, quotes:renderQuotes, buylk:()=>renderBuy("lk"), acct:renderAcct, buykhac:()=>renderBuy("khac"), admin:renderAdmin, kho:renderKho})[S.tab]();
+  ({giao:renderDelivery, orders:renderOrders, customers:renderCustomers, ncc:renderSuppliers, revenue:renderRevenue, ck:renderCK, quotes:renderQuotes, buylk:()=>renderBuy("lk"), acct:renderAcct, buykhac:()=>renderBuy("khac"), admin:renderAdmin, kho:renderKho})[S.tab]();
 }
 
 const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
@@ -393,7 +427,7 @@ function filteredLines(){
     (!f.sale || l.sale_id===f.sale) &&
     (!f.cust || String(l.customer_id)===f.cust) &&
     (!f.from || l.order_date>=f.from) && (!f.to || l.order_date<=f.to) &&
-    (!f.st || l.customer_status===f.st) &&
+    (!f.st || custPay(l)===f.st) &&
     (!f.inv || (f.inv==="yes" ? isInvoiced(l) : !isInvoiced(l))) &&
     (!f.ent || l.invoice_entity===f.ent) &&
     (!f.paid || (f.paid==="yes" ? l.paid : !l.paid)) &&
@@ -412,17 +446,16 @@ function renderOrders(){
       <label>Khách<select id="f_cust">${custOptions(f.cust, f.sale)}</select></label>
       <label>Từ ngày nhận<input type="date" id="f_from" value="${f.from||""}"></label>
       <label>Đến ngày<input type="date" id="f_to" value="${f.to||""}"></label>
-      <label>TT khách<select id="f_st"><option value="">Tất cả</option>${CUST_STATUS.map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label>TT khách<select id="f_st"><option value="">Tất cả</option>${["Chưa thanh toán","Đã thanh toán","Hủy PO"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select></label>
       <label>Xuất HĐ<select id="f_inv"><option value="">Tất cả</option><option value="yes" ${f.inv==="yes"?"selected":""}>Đã xuất</option><option value="no" ${f.inv==="no"?"selected":""}>Chưa xuất</option></select></label>
       <label>Bên xuất<select id="f_ent"><option value="">Tất cả</option>${ENTITIES.map(s=>`<option ${f.ent===s?"selected":""}>${s}</option>`).join("")}</select></label>
-      <label>Khách đã TT<select id="f_paid"><option value="">Tất cả</option><option value="yes" ${f.paid==="yes"?"selected":""}>Đã thanh toán</option><option value="no" ${f.paid==="no"?"selected":""}>Chưa</option></select></label>
       <label>Tìm<input id="f_q" placeholder="tên hàng, PO, NCC..." value="${esc(f.q||"")}"></label>
       <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="f_nocost" ${S.filters.nocost?"checked":""}> Thiếu giá nhập</label>
       <button class="b" onclick="S.filters={};S.selected.clear();renderOrders()">Xóa lọc</button>
     </div>
     <div class="bar">
-      ${canEdit()?`<button class="b p" onclick="editLine()">+ Thêm dòng hàng</button>
-      <button class="b" onclick="markPaid()" ${S.selected.size?"":"disabled"}>Khách đã thanh toán (${S.selected.size})</button>`:""}
+      ${canEdit()?`<button class="b p" onclick="editLine()">+ Thêm dòng hàng</button> <button class="b" onclick="importPO()">Nhập PO từ Excel / PDF</button>`:""}
+      ${isAdmin()?`<button class="b" onclick="markPaid()" ${S.selected.size?"":"disabled"}>Khách đã thanh toán (${S.selected.size})</button>`:""}
       <button class="b" onclick="exportLines()">Tải Excel (${rows.length} dòng)</button>
       <span class="muted" style="margin-left:auto">Tổng thành tiền: <b>${num(total)}</b></span>
     </div>
@@ -438,7 +471,7 @@ function renderOrders(){
           <td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit)}</td>
           <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${isStockCust(l.customer_id) ? `<td colspan="${seeBuy()?2:1}"><span class="tag">nhập tồn kho</span></td>` : !unitCost(l) && l.customer_status!=="Hủy PO" ? `<td colspan="${seeBuy()?2:1}"><span class="tag warn">thiếu giá nhập</span></td>` : lnCell(lnSell(l),LN_MIN_SELL)+(seeBuy()?lnCell(lnBuy(l),LN_MIN_BUY):"")}
           <td>${fmtD(l.delivery_actual)}</td>
-          <td>${l.customer_status?`<span class="tag ${l.customer_status==="Hủy PO"?"bad":l.customer_status==="Đã thanh toán"?"ok":""}">${esc(l.customer_status)}</span>`:""}</td>
+          <td>${(st => `<span class="tag ${st==="Hủy PO"?"bad":st==="Đã thanh toán"?"ok":"warn"}">${st}</span>`)(custPay(l))}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
           <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:l.no_invoice?`<span class="tag">Không lấy HĐ</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
           <td>${esc(l.supplier_name)}${l.kho_ask?` <span class="tag bad" title="${esc(l.kho_note||"")}">Kho hỏi</span>`:""}</td>
@@ -451,7 +484,7 @@ function renderOrders(){
   </div>`;
   const bind = (id,key) => { const el=$("#"+id); if(!el) return; el.onchange = () => { S.filters[key]=el.value; if(key==="sale") S.filters.cust=""; S.selected.clear(); renderOrders(); }; };
   $("#f_nocost").onchange = e => { S.filters.nocost = e.target.checked; S.selected.clear(); renderOrders(); };
-  bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_paid","paid");
+  bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent");
   const q=$("#f_q"); q.oninput = () => { clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.q=q.value; renderOrders(); const n=$("#f_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },350); };
   $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); renderOrders(); });
   $("#selall").onchange = e => { rows.slice(0,1500).forEach(l => e.target.checked?S.selected.add(l.id):S.selected.delete(l.id)); renderOrders(); };
@@ -459,25 +492,28 @@ function renderOrders(){
 
 const LINE_FIELDS = [
   ["Đơn hàng", [["order_date","Ngày nhận","date"],["customer_id","Khách hàng","cust"],["item_name","Tên hàng hóa","text"],["item_code","Mã hàng","text"],["invoice_name","Tên xuất hóa đơn","text"],["unit","ĐVT","text"],["qty","Số lượng","num"],["price","Giá bán","num"],["po_number","Số PO","text"],["note","Ghi chú","text"]]],
-  ["Giá nhập (1 đơn vị)", [["cost_vn","Hàng mua tại VN","num"],["cost_cn_ship","China - có vc","num"],["cost_cn_noship","China - chưa vc","num"]]],
-  ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc","text"]]],
-  ["Khách hàng thanh toán", [["customer_status","Tình trạng","sel:"+CUST_STATUS.join("|")],["payment_method","Hình thức thanh toán","text"],["paid","Khách đã thanh toán","bool"],["paid_date","Ngày khách thanh toán","date"]]],
-  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["no_invoice","Khách không lấy HĐ (tiền mặt)","yn"],["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","text"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
-  ["Nhà cung cấp", [["supplier_name","Tên NCC","text"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_status","Trạng thái TT NCC","text"],["supplier_payment_method","Hình thức TT","text"],["input_invoice","Đầu vào hóa đơn","text"],["import_entity","Nhập chính ngạch cho","sel:"+ENTITIES.join("|")]]],
+  ["Giá nhập (1 đơn vị) * bắt buộc nhập ít nhất 1 ô", [["cost_vn","Hàng mua tại VN","num"],["cost_cn_ship","China - có vc","num"],["cost_cn_noship","China - chưa vc","num"]]],
+  ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc","sel:"+SHIP_METHODS.join("|")],["goods_status","Tình trạng hàng hóa","sel:"+GOODS_STATUS.join("|")]]],
+  ["Khách hàng thanh toán", [["_custpay","Tình trạng TT khách","calc"],["payment_method","Hình thức thanh toán","sel:"+PAY_METHODS.join("|")],["paid_date","Ngày khách TT (kế toán)","date"],["customer_status","Khách hủy đơn?","cancel"]]],
+  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["no_invoice","Khách không lấy HĐ (tiền mặt)","yn"],["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
+  ["Nhà cung cấp", [["supplier_name","Tên NCC","ncc"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_payment_method","Hình thức TT","sel:"+PAY_METHODS.join("|")],["_supppay","Tình trạng TT NCC","calc"],["supplier_paid_date","Ngày TT NCC (kế toán)","date"],["input_invoice","Đầu vào hóa đơn","sel:Có|TTPC"],["import_entity","Nhập chính ngạch cho","sel:"+ENTITIES.join("|")]]],
   ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
 ];
 function editLine(id, after){
   const done = () => (after || renderOrders)();
   const l = id ? S.lines.find(x=>x.id===id) : { order_date: today(), sale_id: S.me.id, qty:1, price:0 };
   const saleId = l.sale_id;
-  const ACCT_ONLY = ["invoice_status","invoice_date","invoice_no","vat_rate"];
+  const ACCT_ONLY = ["invoice_status","invoice_date","invoice_no","vat_rate","paid_date","supplier_paid_date"];
   const fieldHtml = ([k,label,t]) => {
     const v = l[k];
-    if (ACCT_ONLY.includes(k) && !canAcct()) return `<label>${label}<input value="${t==="date"?fmtD(v):esc(v??"")}" disabled title="Kế toán cập nhật"></label>`;
+    if (t==="calc") { const st = k==="_custpay" ? custPay(l) : suppPay(l); return `<label>${label}<input value="${st}" disabled style="font-weight:600;color:${st==="Đã thanh toán"?"var(--ok)":st==="Hủy PO"?"var(--bad)":"var(--warn,#b45309)"}"></label>`; }
+    if (ACCT_ONLY.includes(k) && !canAcct()) return `<label>${label}<input value="${t==="date"?fmtD(v):esc(v ?? (k==="invoice_status"?"Chưa xuất":""))}" disabled title="Kế toán cập nhật"></label>`;
+    if (t==="cancel") return `<label>${label}<select name="${k}"><option value="">Không</option><option value="Hủy PO" ${v==="Hủy PO"?"selected":""}>Hủy PO (không tính doanh thu)</option></select></label>`;
+    if (t==="ncc") return `<label>${label}<input name="${k}" list="ncc_list" value="${esc(v??"")}" autocomplete="off"></label>`;
     if (t==="cust") return `<label>${label} *<select name="${k}">${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
     if (t==="yn") return `<label>${label}<select name="${k}"><option value="false">Không (lấy HĐ)</option><option value="true" ${v?"selected":""}>Có, không lấy HĐ</option></select></label>`;
     if (t==="bool") return `<label>${label}<select name="${k}"><option value="false">Chưa</option><option value="true" ${v?"selected":""}>Đã thanh toán</option></select></label>`;
-    if (t.startsWith("sel:")) return `<label>${label}<select name="${k}"><option value=""></option>${t.slice(4).split("|").map(o=>`<option ${v===o?"selected":""}>${o}</option>`).join("")}</select></label>`;
+    if (t.startsWith("sel:")) { const opts = t.slice(4).split("|"); if (v && !opts.includes(v)) opts.push(v); return `<label>${label}<select name="${k}"><option value=""></option>${opts.map(o=>`<option ${v===o?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`; }
     return `<label>${label}${k==="item_name"||k==="order_date"?" *":""}<input name="${k}" ${t==="num"?'type="text" inputmode="decimal" data-money':`type="${t}"`} value="${t==="num"?fmtMoney(v):esc(v??"")}"></label>`;
   };
   const dlg=$("#dlg");
@@ -485,6 +521,7 @@ function editLine(id, after){
     <div class="dh"><b>${id?"Sửa dòng hàng":"Thêm dòng hàng"}</b><button class="b" value="cancel">✕</button></div>
     <div class="db">
       ${LINE_FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="g">${fs.map(fieldHtml).join("")}</div></fieldset>`).join("")}
+      <datalist id="ncc_list">${(S.suppliers||[]).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>
       ${l.kho_ask?`<p class="tag bad" style="display:block;padding:8px 12px;border-radius:8px">Kho hỏi lại: ${esc(l.kho_note||"(không ghi chú)")}. Sửa xong bấm Lưu, phần mềm sẽ báo kho là đã sửa.</p>`:""}
       ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp: <b>${num(grossProfit(l))}</b> · LN theo giá bán: <b>${pct(lnSell(l))}</b>${seeBuy()?` · LN theo giá mua: <b>${pct(lnBuy(l))}</b>`:""}</p>`:""}
       <div class="err" id="lerr"></div>
@@ -499,21 +536,22 @@ function editLine(id, after){
   const collect = () => {
     const fd = new FormData($("#lf")), o={};
     LINE_FIELDS.flatMap(g=>g[1]).forEach(([k,,t]) => {
-      if (ACCT_ONLY.includes(k) && !canAcct()) return;
+      if (k.startsWith("_") || (ACCT_ONLY.includes(k) && !canAcct())) return;
       let v = fd.get(k);
+      if (t==="cancel") { o[k] = v==="Hủy PO" ? "Hủy PO" : (l.customer_status==="Hủy PO" ? null : (l.customer_status ?? null)); return; }
       if (t==="num") v = parseMoney(v);
       else if (t==="bool"||t==="yn") v = v==="true";
       else if (t==="cust") v = v?Number(v):null;
       else v = (v||"").trim()||null;
       o[k]=v;
     });
-    if (o.paid && !o.paid_date) o.paid_date = today();
     if (id && l.kho_ask) o.kho_ask = false;
     return o;
   };
   const save = async (again) => {
     const o = collect();
     if (!o.order_date || !o.item_name || !o.customer_id) { $("#lerr").textContent="Cần nhập ngày nhận, khách hàng và tên hàng."; return; }
+    if (o.customer_status!=="Hủy PO" && !n0(o.cost_vn) && !n0(o.cost_cn_ship) && !n0(o.cost_cn_noship)) { $("#lerr").textContent="Cần nhập giá nhập (hàng mua tại VN hoặc China). Hàng Kho TM lấy giá theo Sapo."; return; }
     if (!id) o.sale_id = isAdmin() ? (custOf(o.customer_id)?.sale_id || S.me.id) : S.me.id;
     const q = id ? sb.from("order_lines").update(o).eq("id",id).select().single() : sb.from("order_lines").insert(o).select().single();
     const { data, error } = await q;
@@ -553,7 +591,7 @@ function lineToRow(l){
   return {
     "Ngày nhận":fmtD(l.order_date), "Sale":userLabel(l.sale_id), "Khách":custOf(l.customer_id)?.code||"", "Tên hàng hóa":l.item_name, "Mã hàng":l.item_code||"", "Tên xuất HĐ":l.invoice_name||"",
     "Giá nhập VN":l.cost_vn, "China có vc":l.cost_cn_ship, "China chưa vc":l.cost_cn_noship, "ĐVT":l.unit, "Số lượng":l.qty, "Giá bán":l.price, "Thành tiền":l.amount,
-    "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":l.customer_status, "Hình thức TT":l.payment_method, "Số PO":l.po_number,
+    "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":custPay(l), "Hình thức TT":l.payment_method, "Số PO":l.po_number,
     "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "Phí ủy thác":l.cost_entrust, "Nhập chính ngạch cho":l.import_entity||"", "CP đầu vào":l.cost_input,
     "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN/giá bán %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
@@ -574,7 +612,7 @@ function renderCustomers(){
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="c_sale">${saleOptions(f.csale)}</select></label>`:""}
       <label>Tìm<input id="c_q" value="${esc(f.cq||"")}"></label>
-      ${canEdit()?`<button class="b p" onclick="editCustomer()">+ Thêm khách</button>`:""}
+      ${canEdit()?`<button class="b p" onclick="editCustomer()">+ Thêm khách</button> <button class="b" onclick="importMaster('cust')">Tải Excel lên</button>`:""}
     </div>
     <div class="tw"><table><thead><tr><th>Mã KH</th><th>Viết tắt</th><th>Tên khách hàng</th>${viewAll()?"<th>Sale</th>":""}<th>Cách tính báo giá</th><th class="n">%</th><th>Thanh toán</th><th>Giao hàng</th><th>Người phụ trách</th><th>SĐT</th><th></th></tr></thead>
     <tbody>${list.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.short_code||"")}</td><td style="white-space:normal">${esc(c.name)}</td>${viewAll()?`<td>${esc(userLabel(c.sale_id))}</td>`:""}
@@ -591,11 +629,11 @@ function editCustomer(id, onSaved){
   <div class="db"><div class="g">
     <label>Mã KH *<input name="code" value="${esc(c.code||"")}"></label>
     <label>Tên viết tắt (số báo giá)<input name="short_code" value="${esc(c.short_code||"")}" placeholder="VD: CVH"></label>
-    <label style="grid-column:span 2">Tên khách hàng<input name="name" value="${esc(c.name||"")}"></label>
+    <label style="grid-column:span 2">Tên khách hàng *<input name="name" value="${esc(c.name||"")}"></label>
     ${isAdmin()?`<label>Sale phụ trách<select name="sale_id">${saleOptions(c.sale_id,false)}</select></label>`:""}
-    <label style="grid-column:span 2">Địa chỉ<input name="address" value="${esc(c.address||"")}"></label>
-    <label>Người phụ trách<input name="contact" value="${esc(c.contact||"")}"></label>
-    <label>SĐT<input name="phone" value="${esc(c.phone||"")}"></label>
+    <label style="grid-column:span 2">Địa chỉ *<input name="address" value="${esc(c.address||"")}"></label>
+    <label>Người phụ trách *<input name="contact" value="${esc(c.contact||"")}"></label>
+    <label>SĐT *<input name="phone" value="${esc(c.phone||"")}"></label>
     <label>Cách tính báo giá<select name="pricing_type">${Object.entries(PRICING).map(([k,v])=>`<option value="${k}" ${c.pricing_type===k?"selected":""}>${v}</option>`).join("")}</select></label>
     <label>% chiết khấu / tỉ lệ nhân<input name="pricing_percent" type="number" step="any" value="${c.pricing_percent??""}"></label>
     <label>Thanh toán<input name="payment_terms" value="${esc(c.payment_terms||"")}"></label>
@@ -610,7 +648,8 @@ function editCustomer(id, onSaved){
     if (o.short_code) o.short_code = o.short_code.toUpperCase();
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
-    if (!o.code) { $("#cerr").textContent="Cần nhập mã khách."; return; }
+    const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
+    if (miss.length) { $("#cerr").textContent="Cần nhập: "+miss.join(", ")+"."; return; }
     const { data, error } = id ? await sb.from("customers").update(o).eq("id",id).select().single() : await sb.from("customers").insert(o).select().single();
     if (error) { $("#cerr").textContent = error.message.includes("duplicate")?"Mã khách này đã có.":error.message; return; }
     if (id) S.customers = S.customers.map(x=>x.id===id?data:x); else S.customers.push(data);
@@ -618,6 +657,218 @@ function editCustomer(id, onSaved){
     dlg.close(); toast("Đã lưu khách");
     if (onSaved) onSaved(data); else renderCustomers();
   };
+}
+
+// ===== Đọc bảng từ Excel / CSV / PDF (dùng chung) =====
+const tnorm = v => String(v??"").replace(/\s+/g," ").trim();
+const tnum = v => { if (typeof v==="number") return v; const t = tnorm(v).replace(/[^\d.,-]/g,""); if (!t) return null; const x = /^-?\d{1,3}([.,]\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g,"")) : Number(t.replace(/\.(?=.*[.,])/g,"").replace(",",".")); return isNaN(x)?null:x; };
+let _pdfjs = null;
+async function pdfToRows(buf, fields){
+  if (!_pdfjs) { _pdfjs = await import(new URL("vendor/pdf.min.mjs", location.href).href); _pdfjs.GlobalWorkerOptions.workerSrc = new URL("vendor/pdf.worker.min.mjs", location.href).href; }
+  const doc = await _pdfjs.getDocument({ data:new Uint8Array(buf), isEvalSupported:false }).promise;
+  const lines = []; let text = "";
+  for (let p=1; p<=doc.numPages; p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    const items = tc.items.filter(i=>tnorm(i.str)).map(i=>({ s:i.str, x:i.transform[4], y:i.transform[5], w:i.width||0 }));
+    items.sort((a,b)=>b.y-a.y || a.x-b.x);
+    const rows = [];
+    items.forEach(it => { const r = rows.find(r=>Math.abs(r.y-it.y)<=3); r ? r.items.push(it) : rows.push({ y:it.y, items:[it] }); });
+    rows.sort((a,b)=>b.y-a.y).forEach(r => {
+      r.items.sort((a,b)=>a.x-b.x); const cells = [];
+      r.items.forEach(it => { const c = cells[cells.length-1]; if (c && it.x - (c.x+c.w) < 6) { c.s += (it.x-(c.x+c.w) > 1.5 ? " " : "") + it.s; c.w = it.x+it.w-c.x; } else cells.push({ s:it.s, x:it.x, w:it.w }); });
+      lines.push(cells); text += cells.map(c=>c.s).join(" ") + "\n";
+    });
+  }
+  // dòng tiêu đề = dòng khớp nhiều tên cột nhất
+  let hi = 0, best = -1;
+  lines.forEach((cells,i) => { const sc = fields.filter(f => cells.some(c => f[2].test(tnorm(c.s)) && tnorm(c.s).length<40)).length; if (sc>best) { best=sc; hi=i; } });
+  const head = lines[hi] || [];
+  const bounds = head.map((c,i) => [i===0 ? -1e9 : (head[i-1].x+head[i-1].w + c.x)/2, i===head.length-1 ? 1e9 : (c.x+c.w + head[i+1].x)/2]);
+  const out = lines.map((cells,i) => {
+    if (i===hi) return head.map(c=>tnorm(c.s));
+    const r = Array(head.length).fill("");
+    cells.forEach(c => { let bi = 0, bo = -1e9; bounds.forEach(([a,b],k) => { const o = Math.min(b, c.x+c.w) - Math.max(a, c.x); if (o>bo) { bo=o; bi=k; } }); r[bi] = r[bi] ? r[bi]+" "+tnorm(c.s) : tnorm(c.s); });
+    return r;
+  }).filter((r,i) => i===hi || r.join("|") !== head.map(c=>tnorm(c.s)).join("|"));
+  return { sheets:{ "PDF":out }, text };
+}
+async function readTableFile(f, fields){
+  const buf = await f.arrayBuffer();
+  if (/\.pdf$/i.test(f.name) || f.type==="application/pdf") return pdfToRows(buf, fields);
+  const wb = XLSX.read(buf, { type:"array" }); const sheets = {};
+  wb.SheetNames.forEach(n => sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, raw:true, defval:"", blankrows:true }));
+  return { sheets, text:(sheets[wb.SheetNames[0]]||[]).slice(0,15).map(r=>r.map(tnorm).filter(Boolean).join(" ")).join("\n") };
+}
+// fields: [key, nhãn, regex tên cột, bắt buộc?]
+function tableImportDialog({ title, help, fields, accept, extra, okLabel, onRows, template }){
+  const d = subDialog(`<form method="dialog"><div class="dh"><b>${title}</b><button class="b" value="c">✕</button></div>
+    <div class="db"><p class="muted">${help}</p>${extra||""}
+    <div class="bar"><input type="file" id="ti_file" accept="${accept}">${template?`<button type="button" class="b" id="ti_tpl">Tải file mẫu</button>`:""}</div>
+    <div id="ti_out"></div><div class="err" id="ti_err"></div></div>
+    <div class="df"><button type="button" class="b p" id="ti_ok" disabled>${okLabel}</button></div></form>`, "980px");
+  if (template) d.querySelector("#ti_tpl").onclick = () => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([fields.map(f=>f[1].replace(" *",""))]), "Mau"); XLSX.writeFile(wb, template); };
+  let data = null, rows = [];
+  const guess = () => {
+    rows = data.sheets[d.querySelector("#ti_sheet").value] || [];
+    let hi = 0, best = -1;
+    rows.slice(0,40).forEach((r,i) => { const sc = fields.filter(([,,re]) => r.some(c => re.test(tnorm(c)) && tnorm(c).length<40)).length; if (sc>best) { best=sc; hi=i; } });
+    d.querySelector("#ti_head").value = hi+1; draw();
+  };
+  const draw = () => {
+    const hi = Math.max(1, +d.querySelector("#ti_head").value||1)-1, head = rows[hi]||[], ncol = Math.max(...rows.map(r=>r.length),1);
+    const colName = c => `${c<26?String.fromCharCode(65+c):"C"+(c+1)}${tnorm(head[c])?": "+tnorm(head[c]).slice(0,25):""}`;
+    const pick = {}; fields.forEach(([k,,re]) => { const used = Object.values(pick); pick[k] = head.findIndex((h,i)=>!used.includes(i) && re.test(tnorm(h)) && tnorm(h).length<40); });
+    d.querySelector("#ti_map").innerHTML = fields.map(([k,l]) => `<label>${l}<select data-map="${k}"><option value="-1">(không có)</option>${Array.from({length:ncol},(_,c)=>`<option value="${c}" ${pick[k]===c?"selected":""}>${esc(colName(c))}</option>`).join("")}</select></label>`).join("");
+    const body = rows.slice(hi+1).filter(r => r.some(c => tnorm(c)!==""));
+    d.querySelector("#ti_prev").innerHTML = `<table><tbody>${body.slice(0,6).map(r=>`<tr>${Array.from({length:Math.min(ncol,12)},(_,c)=>`<td>${esc(tnorm(r[c]).slice(0,40))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    d.querySelector("#ti_cnt").textContent = `${body.length} dòng dữ liệu dưới dòng tiêu đề (dòng ${hi+1}).`;
+    d.querySelector("#ti_ok").disabled = false;
+  };
+  d.querySelector("#ti_file").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; d.querySelector("#ti_err").textContent = ""; d.querySelector("#ti_out").innerHTML = `<p class="muted">Đang đọc file…</p>`;
+    try { data = await readTableFile(f, fields); } catch(err) { d.querySelector("#ti_out").innerHTML = ""; d.querySelector("#ti_err").textContent = "Không đọc được file: "+err.message; return; }
+    const names = Object.keys(data.sheets);
+    if (/\.pdf$/i.test(f.name) && !data.text.trim()) { d.querySelector("#ti_out").innerHTML = ""; d.querySelector("#ti_err").textContent = "File PDF này là ảnh chụp/scan, không có chữ để đọc. Chị xin khách file Excel hoặc PDF xuất từ phần mềm, hoặc nhập tay."; return; }
+    d.querySelector("#ti_out").innerHTML = `<div class="g" style="margin-top:10px"><label>Sheet<select id="ti_sheet">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select></label><label>Dòng tiêu đề số<input id="ti_head" type="number" min="1" value="1"></label></div>
+      <p class="muted" style="margin:8px 0 4px">Kiểm tra phần mềm đã chọn đúng cột chưa, sai thì chọn lại:</p>
+      <div class="g" id="ti_map"></div><p class="muted" id="ti_cnt"></p><div class="tw" id="ti_prev" style="max-height:200px"></div>`;
+    d.querySelector("#ti_sheet").onchange = guess; d.querySelector("#ti_head").onchange = draw; guess();
+  };
+  d.querySelector("#ti_ok").onclick = async () => {
+    const hi = Math.max(1, +d.querySelector("#ti_head").value||1)-1, map = {};
+    d.querySelectorAll("[data-map]").forEach(s => map[s.dataset.map] = +s.value);
+    const missCol = fields.filter(f => f[3]==="col" && map[f[0]]<0).map(f=>f[1].replace(" *",""));
+    if (missCol.length) { d.querySelector("#ti_err").textContent = "Chọn cột: "+missCol.join(", "); return; }
+    const objs = []; rows.slice(hi+1).forEach((r,i) => { if (!r.some(c=>tnorm(c)!=="")) return; const o = { _row: hi+2+i }; fields.forEach(([k]) => o[k] = map[k]>=0 ? r[map[k]] : ""); objs.push(o); });
+    d.querySelector("#ti_ok").disabled = true;
+    try { await onRows(objs, d, data); } finally { const b = d.querySelector("#ti_ok"); if (b) b.disabled = false; }
+  };
+  return d;
+}
+
+// ===== Nhập PO khách từ Excel / PDF thành dòng đơn hàng =====
+const PO_FIELDS = [
+  ["name","Tên hàng *",/^(tên\s*(hàng|sản phẩm|sp|vật tư)|description|item\s*name|part\s*name|product|commodity|hàng hóa|nội dung)/i,"col"],
+  ["code","Mã hàng",/^(mã\s*(hàng|sp|vật tư)?|part\s*(no|number|#)|item\s*(no|code)|code|p\/n|model)/i],
+  ["unit","ĐVT",/^(đvt|đơn vị( tính)?|unit|uom|u\/m)$/i],
+  ["qty","Số lượng",/^(sl|số lượng|qty|quantity|q'?ty)/i],
+  ["price","Đơn giá",/^(đơn giá|unit\s*price|price|giá)/i],
+  ["delivery","Ngày giao",/(ngày giao|delivery|due date|eta)/i],
+  ["note","Ghi chú",/^(ghi chú|note|remark)/i]];
+function importPO(){
+  const mine = isAdmin() ? null : S.me.id;
+  const d = tableImportDialog({ title:"Nhập PO của khách thành dòng đơn hàng", accept:".xlsx,.xls,.csv,.pdf", okLabel:"Đọc các dòng hàng",
+    help:`Chọn file PO khách gửi: Excel (.xlsx, .xls, .csv) hoặc PDF xuất từ phần mềm (PDF ảnh chụp/scan không đọc được). Phần mềm tự tìm dòng tiêu đề và đoán cột; chị kiểm tra rồi bấm <b>Đọc các dòng hàng</b>, sau đó điền giá nhập, NCC, ngày giao và bấm Lưu.`,
+    extra:`<div class="g"><label>Khách hàng *<select id="po_cust">${custOptions(null, mine, false)}</select></label><label>Ngày nhận *<input type="date" id="po_date" value="${today()}"></label>
+      <label>Số PO<input id="po_no"></label><label>Bên xuất HĐ<select id="po_ent"><option value=""></option>${ENTITIES.map(e=>`<option>${e}</option>`).join("")}</select></label></div>`,
+    fields:PO_FIELDS,
+    onRows: async (objs, dlg, data) => {
+      if (data?.text && !dlg.querySelector("#po_no").value) { const m = data.text.match(/(?:P\.?O\.?|purchase order|đơn (?:đặt|mua) hàng)\s*(?:no\.?|number|#|số)?\s*[:.]?\s*([A-Z0-9][A-Z0-9\-\/_.]{3,})/i); if (m) dlg.querySelector("#po_no").value = m[1]; }
+      const items = objs.map(o => ({ name:tnorm(o.name), code:tnorm(o.code), unit:tnorm(o.unit), qty:tnum(o.qty), price:tnum(o.price), delivery:dmyToIso(tnorm(o.delivery).split(" ")[0]) || "", note:tnorm(o.note), cost_vn:null, cost_cn_ship:null, cost_cn_noship:null, supplier:"" }))
+        .filter(x => x.name && !/^(tổng|total|cộng|sub\s*total|thuế|vat)/i.test(x.name));
+      if (!items.length) { dlg.querySelector("#ti_err").textContent = "Không thấy dòng hàng nào có tên hàng."; return; }
+      const C = [["name","Tên hàng",200,"t"],["code","Mã hàng",100,"t"],["unit","ĐVT",55,"t"],["qty","SL",60,"m"],["price","Giá bán",95,"m"],["cost_vn","Giá nhập VN",95,"m"],["cost_cn_ship","China có vc",95,"m"],["cost_cn_noship","China chưa vc",95,"m"],["supplier","NCC",110,"n"],["delivery","Giao dự kiến",130,"d"],["note","Ghi chú",120,"t"]];
+      dlg.querySelector("#ti_out").innerHTML = `<p class="muted" style="margin-top:10px"><b>${items.length} dòng hàng.</b> Điền giá nhập (bắt buộc 1 trong 3 cột giá nhập), NCC, ngày giao. Bỏ tích dòng không muốn nhập.</p>
+        <div class="tw" style="max-height:52vh"><table><thead><tr><th></th>${C.map(c=>`<th>${c[1]}</th>`).join("")}</tr></thead><tbody>${items.map((x,i)=>`<tr data-i="${i}"><td><input type="checkbox" data-use checked></td>${C.map(([k,,w,t])=>`<td><input data-k="${k}" ${t==="m"?'type="text" inputmode="decimal" data-money':t==="d"?'type="date"':""} ${t==="n"?'list="ncc_list2"':""} value="${t==="m"?fmtMoney(x[k]):esc(x[k]??"")}" style="width:${w}px"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        <datalist id="ncc_list2">${(S.suppliers||[]).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>`;
+      dlg.querySelector("#ti_file").disabled = true;
+      const ok = dlg.querySelector("#ti_ok"); ok.textContent = "Lưu vào đơn hàng";
+      ok.onclick = async () => {
+        const err = dlg.querySelector("#ti_err"); err.textContent = "";
+        const cust = +dlg.querySelector("#po_cust").value, od = dlg.querySelector("#po_date").value, po = dlg.querySelector("#po_no").value.trim()||null, ent = dlg.querySelector("#po_ent").value||null;
+        if (!cust || !od) { err.textContent = "Chọn khách hàng và ngày nhận."; return; }
+        const rows = [], miss = [];
+        dlg.querySelectorAll("tbody tr[data-i]").forEach((tr,j) => {
+          if (!tr.querySelector("[data-use]").checked) return;
+          const v = k => tr.querySelector(`[data-k="${k}"]`).value, m = k => parseMoney(v(k));
+          const name = v("name").trim(); if (!name) return;
+          if (!n0(m("cost_vn")) && !n0(m("cost_cn_ship")) && !n0(m("cost_cn_noship"))) { miss.push(j+1); return; }
+          rows.push({ sale_id: isAdmin() ? (custOf(cust)?.sale_id || S.me.id) : S.me.id, customer_id:cust, order_date:od, item_name:name, invoice_name:name, item_code:v("code").trim()||null, unit:v("unit").trim()||null,
+            qty:m("qty")||1, price:m("price")||0, cost_vn:m("cost_vn"), cost_cn_ship:m("cost_cn_ship"), cost_cn_noship:m("cost_cn_noship"), supplier_name:v("supplier").trim()||null,
+            delivery_planned:v("delivery")||null, note:v("note").trim()||null, po_number:po, invoice_entity:ent, customer_status:po?"Đã có PO":null, source:"po-import" });
+        });
+        if (miss.length) { err.textContent = `Dòng ${miss.join(", ")} chưa có giá nhập.`; return; }
+        if (!rows.length) { err.textContent = "Chưa chọn dòng nào."; return; }
+        ok.disabled = true;
+        const { data:ins, error } = await sb.from("order_lines").insert(rows).select();
+        if (error) { err.textContent = error.message; ok.disabled = false; return; }
+        S.lines = ins.concat(S.lines); dlg.close(); renderOrders(); toast(`Đã thêm ${ins.length} dòng hàng từ PO`);
+      };
+    } });
+}
+
+// ===== Khách hàng / NCC: tải Excel lên =====
+const MASTER = {
+  cust: { title:"khách hàng", table:"customers", tpl:"mau-khach-hang.xlsx", fields:[
+    ["code","Mã KH *",/^(mã\s*(kh|khách)|mã khách hàng|customer code)/i,"col"],["short_code","Tên viết tắt",/viết tắt|short/i],["name","Tên khách hàng *",/^(tên\s*(khách|kh|công ty|cty)|khách hàng$|company)/i],
+    ["address","Địa chỉ *",/địa chỉ|address/i],["contact","Người phụ trách *",/người (phụ trách|liên hệ)|đại diện|contact/i],["phone","SĐT *",/sđt|số điện thoại|điện thoại|phone|tel/i],
+    ["payment_terms","Thanh toán",/thanh toán|payment/i],["delivery_method","Giao hàng",/giao hàng|delivery/i],["note","Ghi chú",/ghi chú|note/i]] },
+  ncc: { title:"nhà cung cấp", table:"suppliers", tpl:"mau-nha-cung-cap.xlsx", fields:[
+    ["code","Mã NCC *",/^(mã\s*(ncc|nhà cung cấp)|supplier code)/i,"col"],["name","Tên NCC *",/^(tên\s*(ncc|nhà cung cấp|công ty|cty)|nhà cung cấp$|supplier)/i],
+    ["address","Địa chỉ *",/địa chỉ|address/i],["contact","Người phụ trách *",/người (phụ trách|liên hệ)|đại diện|contact/i],["phone","SĐT *",/sđt|số điện thoại|điện thoại|phone|tel/i],
+    ["tax_code","Mã số thuế",/mst|mã số thuế|tax/i],["bank_account","Số tài khoản / ngân hàng",/số tài khoản|stk|ngân hàng|bank/i],["payment_terms","Thanh toán",/thanh toán|payment/i],["note","Ghi chú",/ghi chú|note/i]] }
+};
+function importMaster(kind){
+  const M = MASTER[kind];
+  tableImportDialog({ title:`Tải danh sách ${M.title} từ Excel`, accept:".xlsx,.xls,.csv", okLabel:"Nhập", template:M.tpl,
+    help:`Chọn file Excel (.xlsx, .xls, .csv). Bấm <b>Tải file mẫu</b> nếu cần mẫu cột. Bắt buộc có: mã, tên, địa chỉ, người phụ trách, SĐT; dòng thiếu sẽ bị bỏ qua và báo lại. Mã đã có trong phần mềm cũng bỏ qua.`,
+    extra: kind==="cust" && isAdmin() ? `<label>Sale phụ trách các khách này<select id="ti_sale">${saleOptions(S.me.id,false)}</select></label>` : "",
+    fields:M.fields,
+    onRows: async (objs, d) => {
+      const have = new Set((kind==="cust"?S.customers:S.suppliers).map(x=>x.code.trim().toLowerCase())), seen = new Set();
+      const ok = [], bad = [], dup = [];
+      objs.forEach(o => {
+        const r = {}; M.fields.forEach(([k]) => r[k] = tnorm(o[k]) || null);
+        if (r.short_code) r.short_code = r.short_code.toUpperCase();
+        if (!r.code && !r.name) return;
+        const miss = M.fields.filter(f=>f[1].endsWith("*") && !r[f[0]]).map(f=>f[1].replace(" *",""));
+        if (miss.length) { bad.push(`dòng ${o._row} thiếu ${miss.join(", ")}`); return; }
+        const key = r.code.toLowerCase(); if (have.has(key) || seen.has(key)) { dup.push(r.code); return; } seen.add(key);
+        if (kind==="cust") { r.sale_id = isAdmin() ? (d.querySelector("#ti_sale")?.value || S.me.id) : S.me.id; r.pricing_type = "khong"; }
+        ok.push(r);
+      });
+      let added = [];
+      for (let i=0; i<ok.length; i+=200) { const { data, error } = await sb.from(M.table).insert(ok.slice(i,i+200)).select(); if (error) { d.querySelector("#ti_err").textContent = error.message; break; } added = added.concat(data); }
+      if (kind==="cust") { S.customers = S.customers.concat(added).sort((a,b)=>a.code.localeCompare(b.code)); } else { S.suppliers = S.suppliers.concat(added).sort((a,b)=>a.code.localeCompare(b.code)); }
+      d.querySelector("#ti_out").innerHTML = `<p style="color:var(--ok)"><b>Đã nhập ${added.length} ${M.title}.</b></p>${dup.length?`<p class="muted">Bỏ qua ${dup.length} mã đã có: ${esc(dup.slice(0,15).join(", "))}${dup.length>15?"…":""}</p>`:""}${bad.length?`<p class="err">Bỏ qua ${bad.length} dòng thiếu thông tin bắt buộc: ${esc(bad.slice(0,15).join("; "))}${bad.length>15?"…":""}</p>`:""}`;
+      d.querySelector("#ti_ok").remove();
+      d.addEventListener("close", () => (kind==="cust"?renderCustomers:renderSuppliers)(), { once:true });
+    } });
+}
+
+// ===== Nhà cung cấp =====
+function renderSuppliers(){
+  const f=S.filters, q=(f.sq||"").toLowerCase();
+  const list = (S.suppliers||[]).filter(c=>!q || (c.code+" "+(c.name||"")+" "+(c.contact||"")).toLowerCase().includes(q));
+  const mayEdit = c => isAdmin() || (S.profile.role==="sale" && c.created_by===S.me.id);
+  $("#main").innerHTML = `<div class="card">
+    <div class="bar">
+      <label>Tìm<input id="s_q" value="${esc(f.sq||"")}"></label>
+      ${canEdit()?`<button class="b p" onclick="editSupplier()">+ Thêm NCC</button> <button class="b" onclick="importMaster('ncc')">Tải Excel lên</button>`:""}
+      <span class="muted">Danh sách NCC dùng chung cho mọi sale. Gõ tên NCC ở dòng hàng sẽ gợi ý từ danh sách này.</span>
+    </div>
+    <div class="tw"><table><thead><tr><th>Mã NCC</th><th>Tên NCC</th><th>Địa chỉ</th><th>Người phụ trách</th><th>SĐT</th><th>MST</th><th>Số TK / ngân hàng</th><th>Thanh toán</th><th>Ghi chú</th><th></th></tr></thead>
+    <tbody>${list.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td style="white-space:normal">${esc(c.name)}</td><td style="white-space:normal;min-width:180px">${esc(c.address)}</td><td>${esc(c.contact)}</td><td>${esc(c.phone)}</td><td>${esc(c.tax_code)}</td><td style="white-space:normal">${esc(c.bank_account)}</td><td>${esc(c.payment_terms)}</td><td style="white-space:normal">${esc(c.note)}</td>
+      <td>${mayEdit(c)?`<button class="b" onclick="editSupplier(${c.id})">Sửa</button>`:""}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Chưa có nhà cung cấp.</td></tr>`}</tbody></table></div></div>`;
+  const qi=$("#s_q"); qi.oninput=()=>{ clearTimeout(qi._t); qi._t=setTimeout(()=>{ S.filters.sq=qi.value; renderSuppliers(); const n=$("#s_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+}
+function editSupplier(id){
+  const c = id ? S.suppliers.find(x=>x.id===id) : {};
+  const F = MASTER.ncc.fields, dlg = $("#dlg");
+  dlg.innerHTML = `<form method="dialog" id="sf"><div class="dh"><b>${id?"Sửa nhà cung cấp":"Thêm nhà cung cấp"}</b><button class="b" value="c">✕</button></div>
+    <div class="db"><div class="g">${F.map(([k,l])=>`<label ${["name","address","bank_account","note"].includes(k)?'style="grid-column:span 2"':""}>${l}<input name="${k}" value="${esc(c[k]||"")}"></label>`).join("")}</div><div class="err" id="serr"></div></div>
+    <div class="df">${id&&isAdmin()?`<button type="button" class="b d" id="sdel" style="margin-right:auto">Xóa</button>`:""}<button type="button" class="b p" id="ssave">Lưu</button></div></form>`;
+  dlg.showModal();
+  $("#ssave").onclick = async () => {
+    const fd = new FormData($("#sf")), o = {}; F.forEach(([k]) => o[k] = (fd.get(k)||"").trim() || null);
+    const miss = F.filter(f=>f[1].endsWith("*") && !o[f[0]]).map(f=>f[1].replace(" *",""));
+    if (miss.length) { $("#serr").textContent = "Cần nhập: "+miss.join(", ")+"."; return; }
+    const { data, error } = id ? await sb.from("suppliers").update(o).eq("id",id).select().single() : await sb.from("suppliers").insert(o).select().single();
+    if (error) { $("#serr").textContent = error.message.includes("duplicate") ? "Mã NCC này đã có." : error.message; return; }
+    S.suppliers = id ? S.suppliers.map(x=>x.id===id?data:x) : S.suppliers.concat(data); S.suppliers.sort((a,b)=>a.code.localeCompare(b.code));
+    dlg.close(); renderSuppliers(); toast("Đã lưu NCC");
+  };
+  if ($("#sdel")) $("#sdel").onclick = async () => { if (!confirm("Xóa NCC này?")) return; const { error } = await sb.from("suppliers").delete().eq("id",id); if (error) { $("#serr").textContent = error.message; return; } S.suppliers = S.suppliers.filter(x=>x.id!==id); dlg.close(); renderSuppliers(); };
 }
 
 // ===== Báo giá =====
@@ -633,13 +884,23 @@ const COMPANY = {
 };
 // Tính giá 1 dòng (tất cả theo 1 đơn vị)
 const qCpIn = x => (x.cp_in===null || x.cp_in===undefined || x.cp_in==="") ? n0(x.buy)*0.02 : n0(x.cp_in);
-const qTax = x => (n0(x.buy) + n0(x.ship_cn)) * n0(x.tax_rate)/100;
-const qCost = x => n0(x.buy) + n0(x.ship_cn) + n0(x.ship_vn) + n0(x.customs) + qTax(x) + qCpIn(x);
+const qTax = x => n0(x.buy) * n0(x.tax_rate)/100; // Thuế NK chỉ trên giá mua (không gồm vận chuyển)
+const qInvFee = x => n0(x.inv_fee) / (n0(x.qty)||1); // phí dòng HĐ (cả dòng) chia theo SL
+const qLnEff = x => (x.ln_target!==null && x.ln_target!==undefined && x.ln_target!=="") ? n0(x.ln_target) : (x.price_manual ? null : LN_MIN_SELL*100);
+const qCost = x => n0(x.buy) + n0(x.ship_cn) + n0(x.ship_vn) + n0(x.customs) + qTax(x) + qCpIn(x) + qInvFee(x);
 const qRate = x => (x.nb_rate===null||x.nb_rate===undefined||x.nb_rate==="" ? 2 : n0(x.nb_rate))/100 + n0(x.kh_rate)/100;
 const qProfit = x => n0(x.price) - qCost(x) - n0(x.price)*qRate(x) - n0(x.send);
 const qLnSell = x => n0(x.price) ? qProfit(x)/n0(x.price) : null;
 const qLnBuy = x => n0(x.buy) ? qProfit(x)/n0(x.buy) : null;
-const qPriceFromLn = x => { const d = 1 - qRate(x) - n0(x.ln_target)/100; if (d<=0) return null; return Math.ceil((qCost(x)+n0(x.send))/d/1000)*1000; };
+const qPriceFromLn = x => { const ln = qLnEff(x); if (ln===null) return x.price; const d = 1 - qRate(x) - ln/100; if (d<=0) return null; return Math.ceil((qCost(x)+n0(x.send))/d/1000)*1000; };
+const QTIPS = {
+  customs:"Chi phí hải quan = chi phí mở tờ khai hải quan khi bán ra cho khách (nếu có).",
+  tax_rate:"Thuế nhập khẩu % tính trên GIÁ MUA (không gồm vận chuyển). Chỉ phát sinh với một số mặt hàng đặc thù.",
+  cp_in:"Trống = 2% giá mua (khi NCC không có hóa đơn VAT). Có hóa đơn đầu vào thì gõ 0. Nếu giá khai hóa đơn khác giá mua thực tế thì nhập tay số tiền chi phí phát sinh.",
+  inv_fee:"Phí dòng hóa đơn khi mua hàng China có lấy đầu vào: nhập số tiền cho CẢ DÒNG hóa đơn (vd 150.000), phần mềm tự chia cho số lượng. Không phát sinh thì để trống.",
+  ln_target:"Để trống: phần mềm tự tính giá báo với LN tối thiểu 10% trên giá bán. Gõ tay giá báo thì LN dưới 10% sẽ tô đỏ."
+};
+const invFeeDefault = () => n0(S.settings?.inv_line_fee ?? 150000);
 const qSubtotal = q => (q.lines||[]).reduce((a,x)=>a+n0(x.price)*n0(x.qty),0);
 const vndWords = v => Number(v||0).toLocaleString("vi-VN");
 
@@ -689,7 +950,7 @@ function suggestQuoteNo(q){
   const maxNo = same.reduce((a,x)=>{ const m=(x.quote_no||"").match(new RegExp(d+"-(\\d+)")); return Math.max(a, m?Number(m[1]):0); }, 0);
   return `${pre}-${d}-${String(Math.max(same.length, maxNo)+1).padStart(2,"0")}TB/BG`;
 }
-const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, note:"", delivery:"", supplier:"", img:null });
+const blankQLine = q => ({ name:"", code:"", spec:"", unit:"Cái", qty:1, buy:null, ship_cn:null, ship_vn:null, customs:null, cp_in:null, inv_fee:null, nb_rate:2, kh_rate:q._kh??null, send:null, ln_target:null, price:null, price_manual:false, note:"", delivery:"", supplier:"", img:null });
 
 
 // ===== Nhập danh sách hàng từ Excel vào phiếu tính giá =====
@@ -753,17 +1014,17 @@ function quoteImportExcel(q, done){
   };
 }
 function quoteBulkFill(q, done){
-  const F = [["cp_in","CP đầu vào (0 = NCC có HĐ VAT)"],["nb_rate","% nội bộ"],["kh_rate","% KH"],["tax_rate","Thuế NK %"],["ln_target","LN mong muốn %"],["delivery","Giao hàng (thời gian)"]];
+  const F = [["cp_in","CP đầu vào (0 = NCC có HĐ VAT)"],["nb_rate","% nội bộ"],["kh_rate","% KH"],["tax_rate","Thuế NK % (trên giá mua)"],["inv_fee","Phí dòng HĐ (cả dòng)"],["ln_target","LN mong muốn %"],["delivery","Giao hàng (thời gian)"]];
   const d = subDialog(`<form method="dialog"><div class="dh"><b>Điền nhanh cho mọi dòng</b><button class="b" value="c">✕</button></div>
     <div class="db"><p class="muted">Ô nào để trống thì giữ nguyên. Có LN mong muốn % thì giá báo của các dòng đã có giá mua sẽ tự tính lại.</p>
-    <div class="g">${F.map(([k,l])=>`<label>${l}<input data-bf="${k}" ${k==="delivery"?"":'type="number" step="any"'}></label>`).join("")}</div>
+    <div class="g">${F.map(([k,l])=>`<label>${l}<input data-bf="${k}" ${k==="delivery"?"":'type="number" step="any"'} ${k==="inv_fee"?`placeholder="vd ${fmtMoney(invFeeDefault())}"`:""}></label>`).join("")}</div>
     <label style="flex-direction:row;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="bf_empty"> Chỉ điền vào dòng đang trống ô đó</label></div>
     <div class="df"><button type="button" class="b p" id="bf_ok">Áp dụng cho ${q.lines.length} dòng</button></div></form>`, "560px");
   $("#bf_ok").onclick = () => {
     const onlyEmpty = $("#bf_empty").checked; let n = 0;
     d.querySelectorAll("[data-bf]").forEach(i => { const v = i.value.trim(); if (v==="") return; const k = i.dataset.bf;
       q.lines.forEach(x => { if (onlyEmpty && x[k]!=null && x[k]!=="") return; x[k] = k==="delivery" ? v : Number(v); n++; }); });
-    q.lines.forEach(x => { if (x.ln_target!=null && x.ln_target!=="" && n0(x.buy)) x.price = qPriceFromLn(x); });
+    q.lines.forEach(x => { if (qLnEff(x)!==null && n0(x.buy)) x.price = qPriceFromLn(x); });
     d.close(); toast(n ? "Đã điền" : "Chưa nhập ô nào"); done();
   };
 }
@@ -772,18 +1033,19 @@ async function editQuote(id){
   let q;
   if (id) { q = await getQuote(id); if (!q) return; }
   else q = { sale_id:S.me.id, company:"TT vina", quote_date:today(), status:"nhap", vat_rate:0, terms:COMPANY["TT vina"].terms, lines:[] };
+  q.lines.forEach(x => { if (x.price_manual===undefined) x.price_manual = !!(n0(x.price) && (x.ln_target===null || x.ln_target===undefined || x.ln_target==="")); });
   if (!q.lines.length) q.lines.push(blankQLine(q));
   const ro = !canEdit() || (!isAdmin() && q.sale_id!==S.me.id);
   const showBuy = seeBuy();
   const dlg=$("#dlg");
   dlg.style.maxWidth="min(1500px,98vw)";
   dlg.onclose = () => { dlg.style.maxWidth=""; };
-  const NUMF = [["qty","SL"],["buy","Giá mua"],["ship_cn","Vc China"],["ship_vn","Vc VN"],["customs","Hải quan"],["tax_rate","Thuế<br>NK %"],["cp_in","CP đầu vào"],["nb_rate","%<br>nội bộ"],["kh_rate","%<br>KH"],["send","Gửi giá"],["ln_target","LN muốn<br>%"],["price","Giá báo"]];
+  const NUMF = [["qty","SL"],["buy","Giá mua"],["ship_cn","Vc China"],["ship_vn","Vc VN"],["customs","Hải quan"],["tax_rate","Thuế<br>NK %"],["cp_in","CP đầu vào"],["inv_fee","Phí dòng<br>HĐ"],["nb_rate","%<br>nội bộ"],["kh_rate","%<br>KH"],["send","Gửi giá"],["ln_target","LN muốn<br>%"],["price","Giá báo"]];
   const lineRow = (x,i) => `<tr data-i="${i}">
       <td>${i+1}</td>
       <td><input data-k="name" value="${esc(x.name)}" style="width:190px" placeholder="Tên sản phẩm"></td>
       <td><input data-k="unit" value="${esc(x.unit)}" style="width:50px"></td>
-      ${NUMF.map(([k])=>{ const rate=["nb_rate","kh_rate","ln_target","tax_rate"].includes(k), money=!rate; return `<td><input data-k="${k}" ${money?'type="text" inputmode="decimal" data-money':'type="number" step="any"'} value="${money?fmtMoney(x[k]):(x[k]??"")}" style="width:${rate||k==="qty"?52:(k==="price"?96:86)}px" ${k==="cp_in"?'title="Trống = 2% giá mua (khi NCC không có hóa đơn VAT). Có hóa đơn đầu vào thì gõ 0."':""}></td>`; }).join("")}
+      ${NUMF.map(([k])=>{ const rate=["nb_rate","kh_rate","ln_target","tax_rate"].includes(k), money=!rate; return `<td><input data-k="${k}" ${money?'type="text" inputmode="decimal" data-money':'type="number" step="any"'} value="${money?fmtMoney(x[k]):(x[k]??"")}" style="width:${rate||k==="qty"?52:(k==="price"?96:86)}px" ${QTIPS[k]?`title="${QTIPS[k]}"`:""} ${k==="ln_target"?'placeholder="10"':""} ${k==="inv_fee"?`placeholder="${fmtMoney(invFeeDefault())}?"`:""}></td>`; }).join("")}
       <td class="n" data-o="amount"></td><td class="n" data-o="lns"></td>${showBuy?`<td class="n" data-o="lnb"></td>`:""}
     </tr>
     <tr data-i="${i}" class="qdet"><td></td><td colspan="${NUMF.length+5+(showBuy?1:0)}" style="white-space:normal">
@@ -815,7 +1077,7 @@ async function editQuote(id){
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px"><input type="checkbox" id="qh_stamp" ${q.with_stamp?"checked":""}> In có dấu đỏ + chữ ký giám đốc</label>
       </div>
-      <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. Thuế NK % tính trên (giá mua + vc China). CP đầu vào để trống = 2% giá mua, dùng khi NCC không xuất hóa đơn VAT (có hóa đơn đầu vào thì gõ 0). LN/giá bán dưới 10%, LN/giá mua dưới 15% sẽ tô đỏ. % nội bộ, % KH tính trên giá báo. Gõ <b>LN mong muốn %</b> thì phần mềm tự ra giá báo (làm tròn lên nghìn); hoặc gõ thẳng giá báo để xem LN.</p>
+      <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. <b>Thuế NK %</b> tính trên giá mua (không gồm vận chuyển), chỉ với một số mặt hàng đặc thù. <b>Hải quan</b> = chi phí mở tờ khai hải quan khi bán ra cho khách. <b>CP đầu vào</b> để trống = 2% giá mua (NCC không xuất HĐ VAT; có HĐ đầu vào thì gõ 0); giá khai HĐ khác giá mua thực tế thì nhập tay số tiền. <b>Phí dòng HĐ</b> (mua China có lấy đầu vào) nhập cho cả dòng HĐ, tự chia theo SL. % nội bộ, % KH tính trên giá báo. <b>LN muốn %</b> để trống thì giá báo tự tính với LN tối thiểu 10%; gõ tay giá báo mà LN/giá bán dưới 10% (LN/giá mua dưới 15%) sẽ tô đỏ. Rê chuột vào ô để xem giải thích.</p>
       <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN/<br>giá bán</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
       <tbody>${q.lines.map(lineRow).join("")}</tbody>
       <tfoot><tr><td colspan="${NUMF.length+3}">${ro?"":`<button type="button" class="b" id="qadd">+ Thêm dòng</button> <button type="button" class="b" id="qimp">Nhập từ Excel</button> <button type="button" class="b" id="qbulk">Điền nhanh mọi dòng</button>`} <span id="qsum"></span></td><td class="n" id="qtot"></td><td class="n" id="qln"></td>${showBuy?`<td class="n" id="qlnb"></td>`:""}</tr></tfoot></table></div>
@@ -879,7 +1141,7 @@ async function editQuote(id){
       $("#qh_to").value = c.name || c.code; $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || ((c.code||"").match(/-\s*((Ms|Mr|Mrs|Chị|Anh)\.?\s*.+)$/i)?.[1] || "");
       const kh = c.pricing_type==="chiet_khau" ? c.pricing_percent : null;
       if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để chiết khấu ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
-        q._kh = kh; q.lines.forEach((x,i)=>{ if (x.kh_rate===null||x.kh_rate===""||x.kh_rate===undefined) { x.kh_rate=kh; if (x.ln_target!==null&&x.ln_target!=="") x.price=qPriceFromLn(x); } });
+        q._kh = kh; q.lines.forEach((x,i)=>{ if (x.kh_rate===null||x.kh_rate===""||x.kh_rate===undefined) { x.kh_rate=kh; if (qLnEff(x)!==null && n0(x.buy)) x.price=qPriceFromLn(x); } });
         readHead(); draw();
       }
     };
@@ -891,8 +1153,8 @@ async function editQuote(id){
       const i=+el.closest("tr").dataset.i, x=q.lines[i];
       x[k] = el.dataset.money!==undefined ? parseMoney(el.value) : el.type==="number" ? (el.value===""?null:Number(el.value)) : el.value;
       const tr = dlg.querySelector(`#qlines tr[data-i="${i}"]:not(.qdet)`);
-      if (k==="price") { x.ln_target=null; tr.querySelector('[data-k="ln_target"]').value=""; }
-      else if (["buy","ship_cn","ship_vn","customs","tax_rate","cp_in","nb_rate","kh_rate","send","ln_target"].includes(k) && x.ln_target!==null && x.ln_target!=="") {
+      if (k==="price") { x.price_manual = x.price!==null; x.ln_target=null; tr.querySelector('[data-k="ln_target"]').value=""; }
+      else if (["qty","buy","ship_cn","ship_vn","customs","tax_rate","cp_in","inv_fee","nb_rate","kh_rate","send","ln_target"].includes(k) && qLnEff(x)!==null && n0(x.buy)) {
         x.price = qPriceFromLn(x); tr.querySelector('[data-k="price"]').value = fmtMoney(x.price);
       }
       calcRow(i);
@@ -1014,7 +1276,7 @@ function convertQuote(id){
       const rows = lines.map(x => { const qty=n0(x.qty), amt=Math.round(n0(x.price)*qty); return {
         sale_id:q.sale_id, customer_id:q.customer_id, order_date:od, item_name:x.name.trim(), item_code:x.code||null, invoice_name:x.name.trim(), unit:x.unit||null, qty, price:n0(x.price),
         cost_vn:x.buy, cost_ship_cn:x.ship_cn?Math.round(x.ship_cn*qty):null, cost_ship_vn:x.ship_vn?Math.round(x.ship_vn*qty):null, cost_customs:(n0(x.customs)+qTax(x))?Math.round((n0(x.customs)+qTax(x))*qty):null,
-        cost_input:Math.round(qCpIn(x)*qty), pct_internal:Math.round(amt*(x.nb_rate===null||x.nb_rate===""||x.nb_rate===undefined?2:n0(x.nb_rate))/100),
+        cost_input:Math.round(qCpIn(x)*qty + n0(x.inv_fee)), pct_internal:Math.round(amt*(x.nb_rate===null||x.nb_rate===""||x.nb_rate===undefined?2:n0(x.nb_rate))/100),
         pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):null, send_price:x.send?Math.round(x.send*qty):null,
         supplier_name:x.supplier||null, note:[x.note, x.delivery?"Giao: "+x.delivery:"", "Từ BG "+q.quote_no].filter(Boolean).join(" · "), po_number:po, customer_status:po?"Đã có PO":null,
         invoice_entity:q.company, source:"quote:"+q.id }; });
@@ -1199,7 +1461,7 @@ const isKetoan = () => S.profile?.role === "ketoan";
 const canAcct = () => ["admin","ketoan"].includes(S.profile?.role);
 const DEFAULT_VAT = 8;
 const lineVat = l => Math.round(n0(l.amount) * n0(l.vat_rate ?? DEFAULT_VAT) / 100);
-const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv","Không lấy HĐ"],["dauvao","Đầu vào HĐ"],["congno","Công nợ khách"]];
+const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv","Không lấy HĐ"],["dauvao","Đầu vào HĐ"],["congno","Công nợ khách"],["tracc","Công nợ NCC"]];
 function acctBase(){
   const f = S.filters;
   return S.lines.filter(l => !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" &&
@@ -1238,7 +1500,7 @@ function renderAcct(){
     rows = base.filter(l => { const v=(l.input_invoice||"").trim().toLowerCase(); if (t==="can") return v==="có"||v==="co"||v==="ttpc"; if (t==="ttpc") return v==="ttpc"; if (t==="co") return v==="có"||v==="co"; return v===""||v==="không"||v==="khong"; })
       .filter(l => (!f.ancc || (l.supplier_name||"")===f.ancc) && (!f.amonth || ym(l.order_date)===f.amonth) && (!f.arecv || (f.arecv==="yes" ? l.input_received : !l.input_received)));
     const nccs = [...new Set(base.map(l=>l.supplier_name).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-    extraBar = `<label>Loại đầu vào<select id="a_input"><option value="can" ${t==="can"?"selected":""}>Cần HĐ đầu vào (Có + TTPC)</option><option value="co" ${t==="co"?"selected":""}>Có (NCC xuất)</option><option value="ttpc" ${t==="ttpc"?"selected":""}>TTPC xuất cho TT vina</option><option value="khong" ${t==="khong"?"selected":""}>Không / trống</option></select></label>
+    extraBar = `<label>Loại đầu vào<select id="a_input"><option value="can" ${t==="can"?"selected":""}>Tất cả (gồm Có và TTPC)</option><option value="co" ${t==="co"?"selected":""}>Có: NCC khác xuất</option><option value="ttpc" ${t==="ttpc"?"selected":""}>TTPC: xuất nội bộ giữa TTPC và T&amp;T</option></select></label>
       <label>NCC<select id="a_ncc"><option value="">Tất cả</option>${nccs.map(n=>`<option ${f.ancc===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
       <label>Tháng nhận đơn<input type="month" id="a_month" value="${f.amonth||""}"></label>
       <label>Đã nhận HĐ<select id="a_recv"><option value="">Tất cả</option><option value="no" ${f.arecv==="no"?"selected":""}>Chưa nhận</option><option value="yes" ${f.arecv==="yes"?"selected":""}>Đã nhận</option></select></label>`;
@@ -1246,6 +1508,16 @@ function renderAcct(){
     cols = `<th></th><th>Ngày nhận đơn</th><th>NCC</th><th>Đầu vào</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Tiền hàng nhập</th><th>Bên xuất bán</th><th>Đã nhận HĐ</th><th>Số HĐ đầu vào</th><th>Ngày HĐ</th>`;
     rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${esc(l.supplier_name||"")}</td><td>${esc(l.input_invoice||"")}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(Math.round(unitCost(l)*n0(l.qty)))}</td><td>${esc(l.invoice_entity||"")}</td>
       <td>${l.input_received?`<span class="tag ok">Đã nhận</span>`:`<span class="tag warn">Chưa</span>`}</td><td>${esc(l.input_invoice_no||"")}</td><td>${fmtD(l.input_invoice_date)}</td></tr>`;
+  } else if (f.atab==="tracc") {
+    const nccs = [...new Set(base.map(l=>l.supplier_name).filter(n=>n && !/^kho\s*tm$/i.test(n.trim())))].sort((a,b)=>a.localeCompare(b));
+    rows = base.filter(l => l.supplier_name && !/^kho\s*tm$/i.test(l.supplier_name.trim()) && (f.anpaid==="yes" ? suppPay(l)==="Đã thanh toán" : suppPay(l)!=="Đã thanh toán") && (!f.ancc || l.supplier_name===f.ancc));
+    extraBar = `<label>Trạng thái<select id="a_npaid"><option value="">Còn nợ NCC (chưa trả)</option><option value="yes" ${f.anpaid==="yes"?"selected":""}>Đã trả NCC</option></select></label>
+      <label>NCC<select id="a_ncc"><option value="">Tất cả</option>${nccs.map(n=>`<option ${f.ancc===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`;
+    { const by = {}; rows.forEach(l => by[l.supplier_name] = (by[l.supplier_name]||0) + Math.round(unitCost(l)*n0(l.qty))); const top = Object.entries(by).sort((a,b)=>b[1]-a[1]);
+      extraBar += `<span class="muted" style="flex-basis:100%">${f.anpaid==="yes"?"Đã trả":"Còn nợ"} theo NCC: ${top.slice(0,12).map(([n,v])=>`<b>${esc(n)}</b> ${num(v)}`).join(" · ")}${top.length>12?" …":""}</span>`; }
+    actions = canAcct() ? (f.anpaid==="yes" ? `<button class="b p" id="a_npay" ${sel.size?"":"disabled"}>Sửa ngày trả NCC (${sel.size})</button> <button class="b" id="a_nunpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã trả (${sel.size})</button>` : `<button class="b p" id="a_npay" ${sel.size?"":"disabled"}>Đã trả tiền NCC (${sel.size})</button>`) : "";
+    cols = `<th></th><th>Ngày nhận đơn</th><th>NCC</th><th>Hình thức TT</th><th>Đầu vào</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Tiền hàng nhập</th><th>Ngày nhận hàng</th><th class="n">Số ngày nợ</th><th>Ngày trả NCC</th>`;
+    rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${esc(l.supplier_name||"")}</td><td>${esc(l.supplier_payment_method||"")}</td><td>${esc(l.input_invoice||"")}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(Math.round(unitCost(l)*n0(l.qty)))}</td><td>${fmtD(l.supplier_received)}</td><td class="n">${suppPay(l)==="Đã thanh toán"||!(l.supplier_received||l.order_date)?"":Math.floor((Date.now()-new Date(l.supplier_received||l.order_date).getTime())/86400000)}</td><td>${l.supplier_paid_date?`<span class="tag ok">${fmtD(l.supplier_paid_date)}</span>`:suppPay(l)==="Đã thanh toán"?`<span class="tag ok">Đã TT</span>`:""}</td></tr>`;
   } else {
     rows = base.filter(l => isInvoiced(l) && (f.apaid==="yes" ? l.paid : !l.paid));
     extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>`;
@@ -1277,14 +1549,14 @@ function renderAcct(){
   const re = () => renderAcct();
   $("#main").querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { f.atab = b.dataset.atab; sel.clear(); if (b.dataset.atab==="congno") f.amonth = f.amonth; re(); });
   const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key] = el.type==="checkbox" ? el.checked : el.value; if (key==="asale") f.acust=""; sel.clear(); re(); }; };
-  bind("a_sale","asale"); bind("a_cust","acust"); bind("a_ent","aent"); bind("a_month","amonth"); bind("a_deliv","adeliv"); bind("a_input","ainput"); bind("a_ncc","ancc"); bind("a_recv","arecv"); bind("a_paid","apaid");
+  bind("a_sale","asale"); bind("a_cust","acust"); bind("a_ent","aent"); bind("a_month","amonth"); bind("a_deliv","adeliv"); bind("a_input","ainput"); bind("a_ncc","ancc"); bind("a_recv","arecv"); bind("a_paid","apaid"); bind("a_npaid","anpaid");
   const aq=$("#a_q"); aq.oninput=()=>{ clearTimeout(aq._t); aq._t=setTimeout(()=>{ f.aq=aq.value; re(); const n=$("#a_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
   $("#main").querySelectorAll("[data-sel]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.sel; cb.checked?sel.add(id):sel.delete(id); re(); });
   $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); re(); };
   $("#a_xlsx").onclick = () => downloadXlsx([[ACCT_TABS.find(x=>x[0]===f.atab)[1], rows.map(l=>({
     "Ngày nhận":fmtD(l.order_date), "Ngày giao":fmtD(l.delivery_actual), "Khách":custOf(l.customer_id)?.code||"", "Sale":userLabel(l.sale_id), "Tên hàng xuất HĐ":l.invoice_name||"", "Tên hàng":l.item_name, "Số PO":l.po_number||"", "Bên xuất":l.invoice_entity||"",
     "ĐVT":l.unit||"", "SL":n0(l.qty), "Đơn giá":n0(l.price), "Thành tiền":n0(l.amount), "NCC":l.supplier_name||"", "Đầu vào":l.input_invoice||"", "Giá nhập":unitCost(l)||"", "Đã nhận HĐ đầu vào":l.input_received?"Có":"", "Số HĐ đầu vào":l.input_invoice_no||"", "Ngày HĐ đầu vào":fmtD(l.input_invoice_date),
-    "TT khách":l.customer_status||"", "HT thanh toán khách":l.payment_method||"", "TT NCC":l.supplier_status||"", "HT thanh toán NCC":l.supplier_payment_method||"",
+    "TT khách":custPay(l), "HT thanh toán khách":l.payment_method||"", "TT NCC":suppPay(l), "Ngày trả NCC":fmtD(l.supplier_paid_date), "HT thanh toán NCC":l.supplier_payment_method||"",
     "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":isInvoiced(l)?(l.vat_rate??DEFAULT_VAT):"", "Tiền VAT":isInvoiced(l)?lineVat(l):"", "Tổng tiền":isInvoiced(l)?n0(l.amount)+lineVat(l):"", "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date) }))]], `ke-toan-${f.atab}-${today()}.xlsx`);
   const apply = async (patch, msg) => {
     const idList = [...sel]; if (!idList.length) return;
@@ -1327,10 +1599,19 @@ function renderAcct(){
     $("#ir_ok").onclick = async () => { $("#ir_ok").disabled=true; await apply({ input_received:true, input_invoice_no:$("#ir_no").value.trim()||null, input_invoice_date:$("#ir_date").value||null }, "Đã đánh dấu {n} dòng"); dlg.close(); };
   });
   $("#a_unrecv") && ($("#a_unrecv").onclick = () => apply({ input_received:false, input_invoice_no:null, input_invoice_date:null }, "Đã bỏ đánh dấu {n} dòng"));
+  $("#a_npay") && ($("#a_npay").onclick = () => {
+    const dlg=$("#dlg"); dlg.style.maxWidth="420px";
+    dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Đã trả tiền NCC ${sel.size} dòng</b><button class="b" value="c">✕</button></div>
+      <div class="db"><label>Ngày thanh toán NCC <input type="date" id="np_date" value="${today()}"></label><p class="muted">Tình trạng TT NCC của các dòng này tự chuyển thành "Đã thanh toán".</p></div>
+      <div class="df"><button type="button" class="b p" id="np_ok">Lưu</button></div></form>`;
+    dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal();
+    $("#np_ok").onclick = async () => { $("#np_ok").disabled=true; await apply({ supplier_paid_date:$("#np_date").value||today() }, "Đã ghi nhận trả NCC {n} dòng"); dlg.close(); };
+  });
+  $("#a_nunpay") && ($("#a_nunpay").onclick = () => apply({ supplier_paid_date:null }, "Đã bỏ đánh dấu {n} dòng"));
   $("#a_pay") && ($("#a_pay").onclick = () => {
     const dlg=$("#dlg"); dlg.style.maxWidth="420px";
     dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Khách đã thanh toán ${sel.size} dòng</b><button class="b" value="c">✕</button></div>
-      <div class="db"><label>Ngày khách thanh toán <input type="date" id="py_date" value="${today()}"></label>${f.atab==="noinv"?`<label>Hình thức thanh toán<input id="py_m" value="Tiền mặt"></label><p class="muted">Tổng ${num(selTot)} (không HĐ, không VAT). Sau khi lưu, các dòng này được tính vào doanh số tháng của ngày thanh toán.</p>`:`<p class="muted">Tổng ${num(selRows.reduce((a,l)=>a+n0(l.amount)+lineVat(l),0))} (đã gồm VAT)</p>`}</div>
+      <div class="db"><label>Ngày khách thanh toán <input type="date" id="py_date" value="${today()}"></label>${f.atab==="noinv"?`<label>Hình thức thanh toán<select id="py_m">${PAY_METHODS.map(m=>`<option>${m}</option>`).join("")}</select></label><p class="muted">Tổng ${num(selTot)} (không HĐ, không VAT). Sau khi lưu, các dòng này được tính vào doanh số tháng của ngày thanh toán.</p>`:`<p class="muted">Tổng ${num(selRows.reduce((a,l)=>a+n0(l.amount)+lineVat(l),0))} (đã gồm VAT)</p>`}</div>
       <div class="df"><button type="button" class="b p" id="py_ok">Lưu</button></div></form>`;
     dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal();
     $("#py_ok").onclick = async () => { $("#py_ok").disabled=true; await apply({ paid:true, paid_date:$("#py_date").value||today(), ...($("#py_m")?{payment_method:$("#py_m").value.trim()||null}:{}) }, "Đã ghi nhận thanh toán {n} dòng"); dlg.close(); };
@@ -1495,6 +1776,9 @@ function renderAdmin(){
     </div>
     <div id="im_out" class="muted"></div>
   </div>
+  <div class="card"><h3 style="margin-top:0">Cài đặt chung</h3>
+    <div class="bar"><label>Phí mỗi dòng hóa đơn đầu vào (mua China, gợi ý trên phiếu tính giá)<input id="set_fee" type="text" inputmode="decimal" data-money value="${fmtMoney(invFeeDefault())}"></label><button class="b p" id="set_save">Lưu cài đặt</button></div>
+  </div>
   <div class="card"><h3 style="margin-top:0">Dấu đỏ và chữ ký giám đốc (in khi sale tích "In có dấu")</h3>
     <p class="muted">Ảnh nền trong suốt (PNG), gồm dấu + chữ ký + tên giám đốc. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
     <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/png,image/webp" data-stamp="${e}"></label>`).join("")}</div>
@@ -1513,6 +1797,7 @@ function renderAdmin(){
     if (error) return toast(error.message);
     toast("Đã lưu dấu "+inp.dataset.stamp); renderAdmin();
   });
+  $("#set_save").onclick = async () => { const v = parseMoney($("#set_fee").value); const { error } = await sb.from("app_settings").upsert({ key:"inv_line_fee", value:v??0, updated_at:new Date().toISOString() }); if (error) return toast(error.message); S.settings.inv_line_fee = v??0; toast("Đã lưu cài đặt"); };
   $("#u_add").onclick = async () => {
     const body = { action:"create", full_name:$("#u_name").value, username:$("#u_user").value, password:$("#u_pw").value, role:$("#u_role").value };
     const r = await callAdmin(body);
