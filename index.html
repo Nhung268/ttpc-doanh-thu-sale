@@ -462,7 +462,7 @@ function renderOrders(){
     </div>
     <div class="tw"><table>
       <thead><tr><th><input type="checkbox" id="selall"></th>
-        <th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Giá bán</th><th class="n">Thành tiền</th><th class="n">LN/giá bán</th>${seeBuy()?`<th class="n">LN/giá mua</th>`:""}
+        <th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Giá bán</th><th class="n">Thành tiền</th><th class="n">LN</th>${seeBuy()?`<th class="n">LN/giá mua</th>`:""}
         <th>Giao TT</th><th>TT khách</th><th>Số PO</th><th>Bên xuất</th><th>Xuất HĐ</th><th>NCC</th><th>Khách TT</th><th>CK đã trả</th><th></th></tr></thead>
       <tbody>${rows.slice(0,1500).map(l=>`
         <tr class="${S.selected.has(l.id)?"sel":""}">
@@ -524,7 +524,7 @@ function editLine(id, after){
       ${LINE_FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="g">${fs.map(fieldHtml).join("")}</div></fieldset>`).join("")}
       <datalist id="ncc_list">${(S.suppliers||[]).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>
       ${l.kho_ask?`<p class="tag bad" style="display:block;padding:8px 12px;border-radius:8px">Kho hỏi lại: ${esc(l.kho_note||"(không ghi chú)")}. Sửa xong bấm Lưu, phần mềm sẽ báo kho là đã sửa.</p>`:""}
-      ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp: <b>${num(grossProfit(l))}</b> · LN theo giá bán: <b>${pct(lnSell(l))}</b>${seeBuy()?` · LN theo giá mua: <b>${pct(lnBuy(l))}</b>`:""}</p>`:""}
+      ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp: <b>${num(grossProfit(l))}</b> · LN: <b>${pct(lnSell(l))}</b>${seeBuy()?` · LN theo giá mua: <b>${pct(lnBuy(l))}</b>`:""}</p>`:""}
       <div class="err" id="lerr"></div>
     </div>
     <div class="df">
@@ -595,7 +595,7 @@ function lineToRow(l){
     "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":custPay(l), "Hình thức TT":l.payment_method, "Số PO":l.po_number,
     "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "Phí ủy thác":l.cost_entrust, "Nhập chính ngạch cho":l.import_entity||"", "CP đầu vào":l.cost_input,
-    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN/giá bán %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
+    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
   };
 }
 function downloadXlsx(sheets, filename){
@@ -899,7 +899,7 @@ const QTIPS = {
   tax_rate:"Thuế nhập khẩu % tính trên GIÁ MUA (không gồm vận chuyển). Chỉ phát sinh với một số mặt hàng đặc thù.",
   cp_in:"Trống = 2% giá mua (khi NCC không có hóa đơn VAT). Có hóa đơn đầu vào thì gõ 0. Nếu giá khai hóa đơn khác giá mua thực tế thì nhập tay số tiền chi phí phát sinh.",
   inv_fee:"Phí dòng hóa đơn khi mua hàng China có lấy đầu vào: nhập số tiền cho CẢ DÒNG hóa đơn (vd 150.000), phần mềm tự chia cho số lượng. Không phát sinh thì để trống.",
-  ln_target:"Để trống: phần mềm tự tính giá báo với LN tối thiểu 10% trên giá bán. Gõ tay giá báo thì LN dưới 10% sẽ tô đỏ."
+  ln_target:"Để trống: phần mềm tự tính giá báo với LN tối thiểu 10%. Gõ tay giá báo thì LN dưới 10% sẽ tô đỏ."
 };
 const invFeeDefault = () => n0(S.settings?.inv_line_fee ?? 150000);
 const qSubtotal = q => (q.lines||[]).reduce((a,x)=>a+n0(x.price)*n0(x.qty),0);
@@ -1078,8 +1078,8 @@ async function editQuote(id){
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px"><input type="checkbox" id="qh_stamp" ${q.with_stamp?"checked":""}> In có dấu đỏ + chữ ký giám đốc</label>
       </div>
-      <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. <b>Thuế NK %</b> tính trên giá mua (không gồm vận chuyển), chỉ với một số mặt hàng đặc thù. <b>Hải quan</b> = chi phí mở tờ khai hải quan khi bán ra cho khách. <b>CP đầu vào</b> để trống = 2% giá mua (NCC không xuất HĐ VAT; có HĐ đầu vào thì gõ 0); giá khai HĐ khác giá mua thực tế thì nhập tay số tiền. <b>Phí dòng HĐ</b> (mua China có lấy đầu vào) nhập cho cả dòng HĐ, tự chia theo SL. % nội bộ, % KH tính trên giá báo. <b>LN muốn %</b> để trống thì giá báo tự tính với LN tối thiểu 10%; gõ tay giá báo mà LN/giá bán dưới 10% sẽ tô đỏ. Rê chuột vào ô để xem giải thích.</p>
-      <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN/<br>giá bán</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
+      <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. <b>Thuế NK %</b> tính trên giá mua (không gồm vận chuyển), chỉ với một số mặt hàng đặc thù. <b>Hải quan</b> = chi phí mở tờ khai hải quan khi bán ra cho khách. <b>CP đầu vào</b> để trống = 2% giá mua (NCC không xuất HĐ VAT; có HĐ đầu vào thì gõ 0); giá khai HĐ khác giá mua thực tế thì nhập tay số tiền. <b>Phí dòng HĐ</b> (mua China có lấy đầu vào) nhập cho cả dòng HĐ, tự chia theo SL. % nội bộ, % KH tính trên giá báo. <b>LN muốn %</b> để trống thì giá báo tự tính với LN tối thiểu 10%; gõ tay giá báo mà LN dưới 10% sẽ tô đỏ. Rê chuột vào ô để xem giải thích.</p>
+      <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
       <tbody>${q.lines.map(lineRow).join("")}</tbody>
       <tfoot><tr><td colspan="${NUMF.length+3}">${ro?"":`<button type="button" class="b" id="qadd">+ Thêm dòng</button> <button type="button" class="b" id="qimp">Nhập từ Excel</button> <button type="button" class="b" id="qbulk">Điền nhanh mọi dòng</button>`} <span id="qsum"></span></td><td class="n" id="qtot"></td><td class="n" id="qln"></td>${showBuy?`<td class="n" id="qlnb"></td>`:""}</tr></tfoot></table></div>
       <div class="g" style="margin-top:10px">
