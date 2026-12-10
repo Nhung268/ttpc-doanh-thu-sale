@@ -79,7 +79,7 @@ const custPay = l => l.customer_status==="Hủy PO" ? "Hủy PO" : l.paid ? "Đ�
 const suppPay = l => (l.supplier_paid_date || l.supplier_status==="Đã thanh toán") ? "Đã thanh toán" : "Chưa thanh toán";
 const ENTITIES = ["TTPC","TT vina"];
 const PRICING = {khong:"Không có gì", chiet_khau:"Chiết khấu %", gui_gia:"Gửi giá", nhan_gia:"Tỉ lệ nhân giá"};
-const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", truongphong:"Trưởng phòng KD (xem mọi sale)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
+const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", giamdoc:"Giám đốc (xem mọi sale + kế toán)", truongphong:"Trưởng phòng KD (xem mọi sale)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
 
 const S = { me:null, profile:null, tab:"orders", customers:[], lines:[], profiles:[], selected:new Set(), filters:{} };
 const $ = (s, el=document) => el.querySelector(s);
@@ -91,8 +91,8 @@ const ym = d => d ? d.slice(0,7) : "";
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const thisMonth = () => today().slice(0,7);
 const isAdmin = () => S.profile?.role === "admin";
-const viewAll = () => ["admin","sep","truongphong"].includes(S.profile?.role);
-const seeBuy = () => ["admin","sep"].includes(S.profile?.role); // LN/giá mua, tab mua hàng
+const viewAll = () => ["admin","sep","giamdoc","truongphong"].includes(S.profile?.role);
+const seeBuy = () => ["admin","sep","giamdoc"].includes(S.profile?.role); // LN/giá mua, tab mua hàng
 const canEdit = () => ["admin","sale"].includes(S.profile?.role);
 function toast(m){ const t=$("#toast"); t.textContent=m; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2600); }
 const slugUser = u => (u||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/[^a-z0-9._-]/g,"");
@@ -165,7 +165,7 @@ async function boot(){
   }
   if (prof.role==="kho") { S.tab="kho"; const p = await sb.from("profiles").select("*"); S.profiles=p.data||[]; render(); return; }
   if (prof.role==="ketoan") { S.tab="acct"; await loadAll(); render(); return; }
-  if (!["admin","sep","truongphong","sale"].includes(prof.role)) {
+  if (!["admin","sep","giamdoc","truongphong","sale"].includes(prof.role)) {
     $("#app").innerHTML = `<div class="card login"><h2>Xin chào ${esc(prof.full_name)}</h2><p class="muted">Phần dành cho ${ROLES[prof.role]} đang được xây dựng.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
     return;
   }
@@ -401,9 +401,10 @@ function dnHtml(n){
 // ===== Khung =====
 function render(){
   let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["ncc","Nhà cung cấp"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
-  if (seeBuy()) tabs.push(["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"],["kho","Kho / Sapo"]);
+  // Thứ tự: tab chung -> Kế toán -> Kho/Sapo -> các tab chỉ admin/sếp/GĐ ở cuối
+  if (["admin","giamdoc"].includes(S.profile.role)) tabs.push(["acct","Kế toán"]);
+  if (seeBuy()) tabs.push(["kho","Kho / Sapo"],["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"]);
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
-  if (isAdmin()) tabs.splice(tabs.length-1, 0, ["acct","Kế toán"]);
   if (S.profile.role==="kho") tabs = [["kho","Hàng cần nhập Sapo"]];
   if (S.profile.role==="ketoan") tabs = [["acct","Kế toán"]];
   $("#app").innerHTML = `
