@@ -34,6 +34,7 @@ tr.sel td{background:#fff8e1}
 tbody tr:hover td{background:#f9fafb}
 tfoot td{font-weight:600;background:#f9fafb;position:sticky;bottom:0}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eef2f7}
+input.sx{width:100%;box-sizing:border-box}
 .dwrap{position:relative;display:block}.dwrap input.dmy{width:100%;box-sizing:border-box;padding-right:30px}
 .dwrap input[type=date]{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:26px;height:26px;min-width:0;opacity:0;padding:0;border:0;cursor:pointer}
 .dwrap::after{content:"";position:absolute;right:9px;top:50%;width:14px;height:14px;transform:translateY(-50%);pointer-events:none;opacity:.6;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23333' stroke-width='2'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E")}
@@ -134,8 +135,30 @@ function enhanceDate(el){
     VDESC.set.call(el, iso); show(); el.dispatchEvent(new Event("input", { bubbles:true })); el.dispatchEvent(new Event("change", { bubbles:true })); });
   new MutationObserver(show).observe(el, { attributes:true, attributeFilter:["disabled","readonly"] });
 }
-const enhanceDates = () => document.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhanceDate);
-new MutationObserver(enhanceDates).observe(document.documentElement, { childList:true, subtree:true });
+// Ô chọn khách: gõ tên/mã để tìm (datalist), select gốc ẩn vẫn giữ giá trị
+let _sxN = 0;
+const SDESC = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+function enhanceSelect(sel){
+  sel.dataset.sx = "1";
+  const inp = document.createElement("input"), dl = document.createElement("datalist");
+  dl.id = "sxl" + (++_sxN); inp.className = "sx"; inp.setAttribute("list", dl.id); inp.autocomplete = "off"; inp.placeholder = "Gõ tên khách để tìm…";
+  if (sel.style.flex) inp.style.flex = sel.style.flex; if (sel.style.width) inp.style.width = sel.style.width;
+  sel.parentNode.insertBefore(inp, sel); sel.parentNode.insertBefore(dl, sel); sel.style.display = "none";
+  const opts = () => [...sel.options];
+  dl.innerHTML = opts().map(o => `<option value="${esc(o.text)}">${esc(o.dataset.n||"")}</option>`).join("");
+  const show = () => { const o = sel.selectedOptions[0]; inp.value = o && o.value ? o.text : ""; inp.disabled = sel.disabled; };
+  Object.defineProperty(sel, "value", { configurable:true, get(){ return SDESC.get.call(this); }, set(v){ SDESC.set.call(this, v); show(); } });
+  show();
+  const pick = t => { const o = opts().find(o => o.text.toLowerCase() === t.trim().toLowerCase()) || opts().find(o => o.dataset.n && o.dataset.n.toLowerCase() === t.trim().toLowerCase()); return o; };
+  inp.addEventListener("focus", () => { inp.dataset.prev = inp.value; inp.value = ""; });
+  inp.addEventListener("input", () => { const o = pick(inp.value); if (o && inp.value) { SDESC.set.call(sel, o.value); inp.dataset.prev = o.value ? o.text : ""; inp.blur(); sel.dispatchEvent(new Event("change", { bubbles:true })); } });
+  inp.addEventListener("blur", () => { if (!pick(inp.value)) inp.value = inp.dataset.prev || ""; });
+  sel.addEventListener("change", show);
+  new MutationObserver(show).observe(sel, { attributes:true, attributeFilter:["disabled"] });
+}
+const enhanceDates = () => document.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhanceDate)
+const enhanceAll = () => { enhanceDates(); document.querySelectorAll('select[data-search]:not([data-sx])').forEach(enhanceSelect); };
+new MutationObserver(enhanceAll).observe(document.documentElement, { childList:true, subtree:true });
 // Không định dạng lại khi đang gõ (tránh xung đột bộ gõ tiếng Việt làm nhảy số); chỉ thêm dấu chấm khi rời ô
 document.addEventListener("focusout", e => {
   const el = e.target; if (!el.matches || !el.matches("input[data-money]")) return;
@@ -253,7 +276,7 @@ async function renderDelivery(){
   $("#main").innerHTML = `<div class="card">
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="g_sale">${saleOptions(f.gsale)}</select></label>`:""}
-      <label>Khách<select id="g_cust">${custOptions(f.gcust, viewAll()?f.gsale:S.me.id)}</select></label>
+      <label>Khách<select id="g_cust" data-search>${custOptions(f.gcust, viewAll()?f.gsale:S.me.id)}</select></label>
       <label>Hàng<select id="g_st"><option value="ready" ${f.gst==="ready"?"selected":""}>Sẵn sàng giao (Kho TM / NCC đã về)</option><option value="wait" ${f.gst==="wait"?"selected":""}>Chờ hàng về</option><option value="all" ${f.gst==="all"?"selected":""}>Tất cả chưa giao</option></select></label>
       <label>Tìm<input id="g_q" value="${esc(f.gq||"")}" placeholder="tên hàng, mã, PO, NCC"></label>
       ${canEdit()?`<button class="b p" id="g_make" ${sel.size?"":"disabled"}>Tạo biên bản giao hàng (${sel.size} dòng)</button>`:""}
@@ -419,7 +442,7 @@ function render(){
 }
 
 const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
-const custOptions = (val, saleId, withAll=true) => (withAll?`<option value="">Tất cả khách</option>`:`<option value="">-- chọn khách --</option>`) + S.customers.filter(c=>!saleId||c.sale_id===saleId).map(c=>`<option value="${c.id}" ${String(val)===String(c.id)?"selected":""}>${esc(c.code)}</option>`).join("");
+const custOptions = (val, saleId, withAll=true) => (withAll?`<option value="">Tất cả khách</option>`:`<option value="">-- chọn khách --</option>`) + S.customers.filter(c=>!saleId||c.sale_id===saleId).map(c=>`<option value="${c.id}" data-n="${esc(c.name||"")}" ${String(val)===String(c.id)?"selected":""}>${esc(c.code)}</option>`).join("");
 
 // ===== Đơn hàng =====
 function filteredLines(){
@@ -444,7 +467,7 @@ function renderOrders(){
   <div class="card">
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="f_sale">${saleOptions(f.sale)}</select></label>`:""}
-      <label>Khách<select id="f_cust">${custOptions(f.cust, f.sale)}</select></label>
+      <label>Khách<select id="f_cust" data-search>${custOptions(f.cust, f.sale)}</select></label>
       <label>Từ ngày nhận<input type="date" id="f_from" value="${f.from||""}"></label>
       <label>Đến ngày<input type="date" id="f_to" value="${f.to||""}"></label>
       <label>TT khách<select id="f_st"><option value="">Tất cả</option>${["Chưa thanh toán","Đã thanh toán","Hủy PO"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select></label>
@@ -511,7 +534,7 @@ function editLine(id, after){
     if (ACCT_ONLY.includes(k) && !canAcct()) return `<label>${label}<input value="${t==="date"?fmtD(v):esc(v ?? (k==="invoice_status"?"Chưa xuất":""))}" disabled title="Kế toán cập nhật"></label>`;
     if (t==="cancel") return `<label>${label}<select name="${k}"><option value="">Không</option><option value="Hủy PO" ${v==="Hủy PO"?"selected":""}>Hủy PO (không tính doanh thu)</option></select></label>`;
     if (t==="ncc") return `<label>${label}<input name="${k}" list="ncc_list" value="${esc(v??"")}" autocomplete="off"></label>`;
-    if (t==="cust") return `<label>${label} *<select name="${k}">${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
+    if (t==="cust") return `<label>${label} *<select name="${k}" data-search>${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
     if (t==="yn") return `<label>${label}<select name="${k}"><option value="false">Không (lấy HĐ)</option><option value="true" ${v?"selected":""}>Có, không lấy HĐ</option></select></label>`;
     if (t==="bool") return `<label>${label}<select name="${k}"><option value="false">Chưa</option><option value="true" ${v?"selected":""}>Đã thanh toán</option></select></label>`;
     if (t.startsWith("sel:")) { const opts = t.slice(4).split("|"); if (v && !opts.includes(v)) opts.push(v); return `<label>${label}<select name="${k}"><option value=""></option>${opts.map(o=>`<option ${v===o?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`; }
@@ -760,7 +783,7 @@ function importPO(){
   const mine = isAdmin() ? null : S.me.id;
   const d = tableImportDialog({ title:"Nhập PO của khách thành dòng đơn hàng", accept:".xlsx,.xls,.csv,.pdf", okLabel:"Đọc các dòng hàng",
     help:`Chọn file PO khách gửi: Excel (.xlsx, .xls, .csv) hoặc PDF xuất từ phần mềm (PDF ảnh chụp/scan không đọc được). Phần mềm tự tìm dòng tiêu đề và đoán cột; chị kiểm tra rồi bấm <b>Đọc các dòng hàng</b>, sau đó điền giá nhập, NCC, ngày giao và bấm Lưu.`,
-    extra:`<div class="g"><label>Khách hàng *<select id="po_cust">${custOptions(null, mine, false)}</select></label><label>Ngày nhận *<input type="date" id="po_date" value="${today()}"></label>
+    extra:`<div class="g"><label>Khách hàng *<select id="po_cust" data-search>${custOptions(null, mine, false)}</select></label><label>Ngày nhận *<input type="date" id="po_date" value="${today()}"></label>
       <label>Số PO<input id="po_no"></label><label>Bên xuất HĐ<select id="po_ent"><option value=""></option>${ENTITIES.map(e=>`<option>${e}</option>`).join("")}</select></label></div>`,
     fields:PO_FIELDS,
     onRows: async (objs, dlg, data) => {
@@ -920,7 +943,7 @@ async function renderQuotes(){
   $("#main").innerHTML = `<div class="card">
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="q_sale">${saleOptions(f.qsale)}</select></label>`:""}
-      <label>Khách<select id="q_cust">${custOptions(f.qcust, viewAll()?f.qsale:S.me.id)}</select></label>
+      <label>Khách<select id="q_cust" data-search>${custOptions(f.qcust, viewAll()?f.qsale:S.me.id)}</select></label>
       <label>Công ty<select id="q_comp"><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.qcomp===e?"selected":""}>${e}</option>`).join("")}</select></label>
       <label>Trạng thái<select id="q_status"><option value="">Tất cả</option>${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${f.qstatus===k?"selected":""}>${v}</option>`).join("")}</select></label>
       <label>Tháng<input type="month" id="q_month" value="${f.qmonth||""}"></label>
@@ -1068,7 +1091,7 @@ async function editQuote(id){
     <div class="db" style="max-height:78vh">
       <div class="g">
         <label>Công ty báo giá<select id="qh_company">${ENTITIES.map(e=>`<option ${q.company===e?"selected":""}>${e}</option>`).join("")}</select></label>
-        <label>Khách hàng<span style="display:flex;gap:4px"><select id="qh_cust" style="flex:1">${custOptions(q.customer_id, isAdmin()?null:q.sale_id, false)}</select>${canEdit()?`<button type="button" class="b" id="qh_newcust" title="Thêm khách mới">+ Khách mới</button>`:""}</span></label>
+        <label>Khách hàng<span style="display:flex;gap:4px"><select id="qh_cust" style="flex:1" data-search>${custOptions(q.customer_id, isAdmin()?null:q.sale_id, false)}</select>${canEdit()?`<button type="button" class="b" id="qh_newcust" title="Thêm khách mới">+ Khách mới</button>`:""}</span></label>
         <label>Ngày báo giá<input type="date" id="qh_date" value="${q.quote_date}"></label>
         <label>Số báo giá<span style="display:flex;gap:4px"><input id="qh_no" value="${esc(q.quote_no||"")}" style="flex:1"><button type="button" class="b" id="qh_auto" title="Tự đặt số">Tự đặt</button></span></label>
         <label>Trạng thái<select id="qh_status">${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${q.status===k?"selected":""}>${v}</option>`).join("")}</select></label>
@@ -1539,7 +1562,7 @@ function renderAcct(){
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
     <div class="bar">
       <label>Sale<select id="a_sale">${saleOptions(f.asale)}</select></label>
-      <label>Khách<select id="a_cust">${custOptions(f.acust, f.asale)}</select></label>
+      <label>Khách<select id="a_cust" data-search>${custOptions(f.acust, f.asale)}</select></label>
       <label>Bên xuất<select id="a_ent"><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.aent===e?"selected":""}>${e}</option>`).join("")}</select></label>
       ${extraBar}
       <label>Tìm<input id="a_q" value="${esc(f.aq||"")}" placeholder="tên hàng, PO, số HĐ"></label>
@@ -1708,7 +1731,7 @@ function renderCK(){
     <p class="muted" style="margin-top:0">Chỉ tính trên hàng <b>khách đã thanh toán</b> và chưa trả chiết khấu. Gợi ý = % khách + gửi giá đã nhập ở dòng hàng, nếu trống thì lấy % chiết khấu của khách × thành tiền. Sửa được từng dòng trước khi chốt.</p>
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="k_sale">${saleOptions(f.ksale)}</select></label>`:""}
-      <label>Khách<select id="k_cust">${custOptions(f.kcust, saleId)}</select></label>
+      <label>Khách<select id="k_cust" data-search>${custOptions(f.kcust, saleId)}</select></label>
       <label>Tháng trả CK<input type="month" id="k_month" value="${f.kmonth}"></label>
       ${c?`<span class="tag">${PRICING[c.pricing_type]}${c.pricing_percent?` ${c.pricing_percent}%`:""}</span>`:""}
     </div>
