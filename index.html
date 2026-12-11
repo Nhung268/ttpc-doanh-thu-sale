@@ -1729,7 +1729,7 @@ async function renderReport(){
   const f=S.filters; f.byear ??= today().slice(0,4);
   if (!S._quotes) { $("#main").innerHTML = `<div class="card muted">Đang tải dữ liệu báo cáo…</div>`; S._quotes = await loadQuotes(); }
   const Y=f.byear, PY=String(Number(Y)-1), buy=seeBuy();
-  const live = S.lines.filter(l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id));
+  const live = S.lines.filter(l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id) && (!f.bent || (f.bent==="noinv" ? l.no_invoice : l.invoice_entity===f.bent && !l.no_invoice)));
   const months = Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0"));
   const yl = live.filter(l=>(l.order_date||"").startsWith(Y));
   // Sale: màu cố định theo thứ tự danh sách nhân viên (không theo hạng), quá 8 người gộp "Khác"
@@ -1774,6 +1774,16 @@ async function renderReport(){
   const lastBuy = {}; live.forEach(l=>{ if(!lastBuy[l.customer_id] || l.order_date>lastBuy[l.customer_id].d) lastBuy[l.customer_id]={d:l.order_date}; });
   const sleepy = Object.entries(lastBuy).map(([cid,v])=>({cid:Number(cid), d:v.d, days:daysBetween(v.d,td), tot:rev(live.filter(l=>l.customer_id===Number(cid)))}))
     .filter(x=>x.days>90).sort((a,b)=>b.tot-a.tot).slice(0,15);
+  // Chỉ tiêu (so với DOANH SỐ SALE, theo tháng của doanh số)
+  const tgt = S.settings?.["sale_targets_"+Y] || {};
+  const dssM = (g,m) => Math.round(dsl.filter(l=>inG(l,g) && dsDate(l).slice(5,7)===m).reduce((a,l)=>a+dsNet(l),0));
+  const tRows = groups.filter(g=>g.id!=="_other").map(g=>({ g, t:months.map((_,i)=>n0((tgt[g.id]||[])[i])), a:months.map(m=>dssM(g,m)) }));
+  const hasT = tRows.some(r=>r.t.some(Boolean));
+  const curM = Y===today().slice(0,4) ? Number(today().slice(5,7)) : 12;
+  const pctCell = (a,t) => !t ? `<td class="n muted">${a?num(a):""}</td>` : `<td class="n" title="Chỉ tiêu ${num(t)}"><div>${num(a)}</div><div style="font-size:11.5px;font-weight:600;color:${a>=t?"var(--ok)":a>=0.8*t?"var(--warn)":"var(--bad)"}">${pct(a/t)}</div></td>`;
+  // Lãi theo NCC
+  const nccMap = {}; yl.forEach(l=>{ const k=(l.supplier_name||"(Chưa ghi NCC)").trim(); const x=nccMap[k] ??= {name:k, buy:0, rev:0, gp:0, n:0}; x.buy+=unitCost(l)*n0(l.qty); x.rev+=n0(l.amount); x.gp+=grossProfit(l); x.n++; });
+  const nccRows = Object.values(nccMap).sort((a,b)=>b.gp-a.gp);
   // Hàng giao trễ (quá ngày giao dự kiến, chưa giao)
   const late = live.filter(l=>l.delivery_planned && l.delivery_planned<td && !l.delivery_actual && l.goods_status!=="Đã giao").sort((a,b)=>a.delivery_planned<b.delivery_planned?-1:1);
 
@@ -1782,8 +1792,9 @@ async function renderReport(){
   $("#main").innerHTML = `
   <div class="card"><div class="bar">
     <label>Năm<input type="number" id="b_year" value="${Y}" style="width:90px"></label>
+    <label>Công ty<select id="b_ent"><option value="">Tất cả</option>${ENTITIES.map(e=>`<option ${f.bent===e?"selected":""}>${e}</option>`).join("")}<option value="noinv" ${f.bent==="noinv"?"selected":""}>Không lấy HĐ</option></select></label>
     <button class="b" id="b_x">Tải Excel báo cáo</button>
-    <span class="muted">Doanh thu = thành tiền theo ngày nhận đơn, không tính Hủy PO và khách Tồn kho.</span>
+    <span class="muted">Doanh thu = thành tiền theo ngày nhận đơn, không tính Hủy PO và khách Tồn kho.${f.bent?` Đang lọc theo bên xuất HĐ: <b>${f.bent==="noinv"?"Không lấy HĐ":esc(f.bent)}</b> (dòng chưa chọn bên xuất không tính).`:""}</span>
   </div>
   <div class="kpis">
     ${kpi("Doanh thu năm "+Y, num(yearRev), gTxt)}
@@ -1805,6 +1816,12 @@ async function renderReport(){
   <tfoot><tr><td>Tổng</td>${colTot.map(v=>`<td class="n">${num(v)}</td>`).join("")}<td class="n">${num(yearRev)}</td><td></td></tr>
   <tr class="muted"><td>Năm ${PY}</td>${pyMonths.map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}<td class="n">${num(pyMonths.reduce((a,b)=>a+b,0))}</td><td></td></tr></tfoot></table></div></div>
 
+  <div class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Chỉ tiêu và % hoàn thành, năm ${Y}</h3><span class="muted" style="font-size:13px">So với DOANH SỐ SALE của tháng. Xanh: đạt; vàng: từ 80%; đỏ: dưới 80%. Tháng chưa tới chỉ hiện số chỉ tiêu (chữ xám).</span>${isAdmin()?`<button class="b" id="b_tgt" style="margin-left:auto">Nhập chỉ tiêu</button>`:""}</div>
+  ${hasT ? `<div class="tw" style="margin-top:8px"><table><thead><tr><th>Sale</th>${months.map(m=>`<th class="n">T${+m}</th>`).join("")}<th class="n">Lũy kế đến T${curM}</th><th class="n">Cả năm</th></tr></thead>
+  <tbody>${tRows.map(r=>{ const ta=r.t.slice(0,curM).reduce((a,b)=>a+b,0), aa=r.a.slice(0,curM).reduce((a,b)=>a+b,0), ty=r.t.reduce((a,b)=>a+b,0), ay=r.a.reduce((a,b)=>a+b,0);
+    return `<tr><td><i class="sw" style="background:${r.g.color}"></i>${esc(r.g.name)}</td>${r.a.map((a,i)=>i>=curM&&!a ? `<td class="n muted" title="Chỉ tiêu">${r.t[i]?num(r.t[i]):""}</td>` : pctCell(a,r.t[i])).join("")}${pctCell(aa,ta)}${pctCell(ay,ty)}</tr>`; }).join("")}</tbody></table></div>`
+  : `<p class="muted" style="margin:8px 0 0">Chưa nhập chỉ tiêu năm ${Y}.${isAdmin()?" Bấm Nhập chỉ tiêu để điền cho từng sale theo tháng.":" Admin nhập chỉ tiêu thì bảng sẽ hiện ở đây."}</p>`}</div>
+
   <div class="card"><h3 style="margin-top:0">Hiệu quả từng sale, năm ${Y}</h3>
   <div class="tw"><table><thead><tr><th>Sale</th><th class="n">Doanh thu</th><th class="n">Doanh số</th><th class="n">DOANH SỐ SALE</th>${buy?`<th class="n">Lãi gộp</th><th class="n">LN %</th>`:""}<th class="n">Số khách</th><th class="n">Số dòng hàng</th><th class="n">Báo giá đã gửi</th><th class="n">Đã chốt</th><th class="n">Tỉ lệ chốt</th></tr></thead>
   <tbody>${bySale.map(r=>`<tr><td><i class="sw" style="background:${r.g.color}"></i>${esc(r.g.name)}</td><td class="n">${num(r.rev)}</td><td class="n">${num(r.ds)}</td><td class="n">${num(r.dss)}</td>${buy?`<td class="n">${num(r.gp)}</td><td class="n">${r.ln===null?"":pct(r.ln)}</td>`:""}<td class="n">${r.cust}</td><td class="n">${r.lines}</td><td class="n">${r.q}</td><td class="n">${r.qw}</td><td class="n">${r.q?pct(r.qw/r.q):""}</td></tr>`).join("")}</tbody></table></div></div>
@@ -1817,6 +1834,10 @@ async function renderReport(){
   <div class="tw"><table><thead><tr><th>Tên hàng</th><th class="n">SL</th><th class="n">Số khách</th><th class="n">Doanh thu</th>${buy?`<th class="n">LN %</th>`:""}</tr></thead>
   <tbody>${topItem.map(it=>`<tr><td style="white-space:normal">${esc(it.name)}</td><td class="n">${num(it.qty)}</td><td class="n">${it.cust.size}</td><td class="n">${num(it.rev)}</td>${buy?`<td class="n">${it.rev?pct(it.gp/it.rev):""}</td>`:""}</tr>`).join("") || `<tr><td class="muted">Chưa có dữ liệu</td></tr>`}</tbody></table></div></div>
   </div>
+
+  ${buy?`<div class="card"><h3 style="margin-top:0">Lãi theo nhà cung cấp, năm ${Y} <span class="muted" style="font-weight:400;font-size:13px">(theo ngày nhận đơn; lãi gộp tạm tính đã trừ mọi chi phí)</span></h3>
+  <div class="tw" style="max-height:460px"><table><thead><tr><th>Nhà cung cấp</th><th class="n">Số dòng</th><th class="n">Tiền mua</th><th class="n">Doanh thu</th><th class="n">Lãi gộp</th><th class="n">LN %</th><th class="n">Tỉ trọng lãi</th></tr></thead>
+  <tbody>${nccRows.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${x.n}</td><td class="n">${num(Math.round(x.buy))}</td><td class="n">${num(x.rev)}</td><td class="n" ${x.gp<0?'style="color:var(--bad)"':""}>${num(Math.round(x.gp))}</td><td class="n">${x.rev?pct(x.gp/x.rev):""}</td><td class="n">${gp?pct(x.gp/nccRows.reduce((a,y)=>a+y.gp,0)):""}</td></tr>`).join("") || `<tr><td class="muted">Chưa có dữ liệu</td></tr>`}</tbody></table></div></div>`:""}
 
   <div class="card"><h3 style="margin-top:0">Công nợ khách phải thu theo tuổi nợ <span class="muted" style="font-weight:400;font-size:13px">(đã xuất HĐ, chưa thanh toán, gồm VAT, tính từ ngày xuất HĐ đến hôm nay)</span></h3>
   <div class="tw"><table><thead><tr><th>Sale</th>${BK.map(b=>`<th class="n">${b}</th>`).join("")}<th class="n">Tổng</th></tr></thead>
@@ -1833,13 +1854,36 @@ async function renderReport(){
   </div>`;
   drawGroupedBars($("#rp_chart"), months.map(m=>"T"+(+m)), groups, mat);
   $("#b_year").onchange = e => { f.byear = e.target.value || today().slice(0,4); renderReport(); };
+  $("#b_ent").onchange = e => { f.bent = e.target.value; renderReport(); };
+  $("#b_tgt") && ($("#b_tgt").onclick = () => editTargets(Y, groups.filter(g=>g.id!=="_other")));
   $("#b_x").onclick = () => {
     const s1 = groups.map((g,gi)=>{ const r={"Sale":g.name}; months.forEach((m,i)=>r["T"+(+m)]=mat[gi][i]); r["Cả năm"]=mat[gi].reduce((a,b)=>a+b,0); return r; });
     const s2 = bySale.map(r=>({"Sale":r.g.name,"Doanh thu":r.rev,"Doanh số":r.ds,"DOANH SỐ SALE":r.dss,...(buy?{"Lãi gộp":r.gp,"LN %":r.ln===null?null:Math.round(r.ln*1000)/10}:{}),"Số khách":r.cust,"Số dòng hàng":r.lines,"Báo giá đã gửi":r.q,"Đã chốt":r.qw}));
     const s3 = topCust.map(c=>({"Khách":custOf(c.cid)?.code,"Sale":userLabel(custOf(c.cid)?.sale_id),"Doanh thu":c.rev,...(buy?{"LN %":c.rev?Math.round(c.gp/c.rev*1000)/10:null}:{}),["Năm "+PY]:c.py}));
     const s4 = topItem.map(it=>({"Tên hàng":it.name,"SL":it.qty,"Số khách":it.cust.size,"Doanh thu":it.rev,...(buy?{"LN %":it.rev?Math.round(it.gp/it.rev*1000)/10:null}:{})}));
     const s5 = aging.map(a=>{ const r={"Sale":a.g.name}; BK.forEach((b,i)=>r[b]=a.r[i]); r["Tổng"]=a.t; return r; });
-    downloadXlsx([["Doanh thu tháng "+Y,s1],["Hiệu quả sale",s2],["Top khách",s3],["Top hàng",s4],["Công nợ tuổi nợ",s5]], `bao-cao-${Y}.xlsx`);
+    const s6 = tRows.map(r=>{ const o={"Sale":r.g.name}; months.forEach((m,i)=>{ o["T"+(+m)+" chỉ tiêu"]=r.t[i]; o["T"+(+m)+" đạt"]=r.a[i]; o["T"+(+m)+" %"]=r.t[i]?Math.round(r.a[i]/r.t[i]*1000)/10:null; }); return o; });
+    const s7 = buy ? nccRows.map(x=>({"Nhà cung cấp":x.name,"Số dòng":x.n,"Tiền mua":Math.round(x.buy),"Doanh thu":x.rev,"Lãi gộp":Math.round(x.gp),"LN %":x.rev?Math.round(x.gp/x.rev*1000)/10:null})) : null;
+    downloadXlsx([["Doanh thu tháng "+Y,s1],["Chỉ tiêu",s6],["Hiệu quả sale",s2],["Top khách",s3],["Top hàng",s4],...(s7?[["Lãi theo NCC",s7]]:[]),["Công nợ tuổi nợ",s5]], `bao-cao-${Y}${f.bent?"-"+(f.bent==="noinv"?"khong-hd":slugUser(f.bent)):""}.xlsx`);
+  };
+}
+function editTargets(Y, groups){
+  const key = "sale_targets_"+Y, cur = S.settings?.[key] || {};
+  const dlg = $("#dlg"); dlg.style.maxWidth = "1500px";
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Chỉ tiêu DOANH SỐ SALE năm ${Y}</b><button class="b" value="c">✕</button></div>
+    <div class="db"><p class="muted" style="margin-top:0">Gõ số tiền chỉ tiêu từng tháng. Ô "Cả tháng" bên phải: điền một số rồi bấm ← để chép cho cả 12 tháng.</p>
+    <div class="tw"><table><thead><tr><th>Sale</th>${Array.from({length:12},(_,i)=>`<th>T${i+1}</th>`).join("")}<th>Cả tháng</th></tr></thead>
+    <tbody>${groups.map(g=>`<tr data-sid="${g.id}"><td style="position:sticky;left:0;background:#fff;z-index:1;white-space:nowrap">${esc(g.name)}</td>${Array.from({length:12},(_,i)=>`<td><input data-money data-m="${i}" style="width:112px" value="${fmtMoney((cur[g.id]||[])[i]||"")}"></td>`).join("")}<td style="white-space:nowrap"><input data-money class="all" style="width:112px"> <button type="button" class="b fill">←</button></td></tr>`).join("")}</tbody></table></div>
+    <p class="err" id="tg_err"></p></div>
+    <div class="df"><button type="button" class="b p" id="tg_ok">Lưu chỉ tiêu</button></div></form>`;
+  dlg.onclose = () => { dlg.style.maxWidth = ""; }; dlg.showModal();
+  dlg.querySelectorAll(".fill").forEach(b => b.onclick = () => { const tr=b.closest("tr"), v=tr.querySelector(".all").value; tr.querySelectorAll("input[data-m]").forEach(i=>i.value=v); });
+  $("#tg_ok").onclick = async () => {
+    const val = {}; dlg.querySelectorAll("tr[data-sid]").forEach(tr => { val[tr.dataset.sid] = [...tr.querySelectorAll("input[data-m]")].map(i=>parseMoney(i.value)||0); });
+    $("#tg_ok").disabled = true;
+    const { error } = await sb.from("app_settings").upsert({ key, value:val, updated_at:new Date().toISOString() });
+    if (error) { $("#tg_err").textContent = error.message; $("#tg_ok").disabled = false; return; }
+    S.settings[key] = val; dlg.close(); toast("Đã lưu chỉ tiêu"); renderReport();
   };
 }
 function drawGroupedBars(el, labels, groups, mat){
