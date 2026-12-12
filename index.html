@@ -1513,7 +1513,7 @@ function acctBase(){
     (!f.aq || [l.item_name,l.invoice_name,l.po_number,l.invoice_no,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(f.aq.toLowerCase()))));
 }
 function renderAcct(){
-  const f = S.filters; f.atab = f.atab || "cho"; if (f.amonth===undefined) f.amonth = thisMonth(); if (f.aent===undefined) f.aent = S.profile?.entity || "";
+  const f = S.filters; f.atab = f.atab || "cho"; if (f.amonth===undefined) f.amonth = thisMonth(); const myEnt = S.profile?.role==="ketoan" ? (S.profile?.entity||"") : ""; if (myEnt) f.aent = myEnt; else if (f.aent===undefined) f.aent = "";
   const base = acctBase();
   let rows, cols, actions = "", extraBar = "";
   const sel = S._asel = S._asel || new Set();
@@ -1580,7 +1580,7 @@ function renderAcct(){
     <div class="bar">
       <label>Sale<select id="a_sale">${saleOptions(f.asale)}</select></label>
       <label>Khách<select id="a_cust" data-search>${custOptions(f.acust, f.asale)}</select></label>
-      <label>Bên xuất<select id="a_ent"><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.aent===e?"selected":""}>${e}</option>`).join("")}</select></label>
+      <label>Bên xuất<select id="a_ent" ${myEnt?`disabled title="Tài khoản kế toán này chỉ được xem ${esc(myEnt)}"`:""}><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.aent===e?"selected":""}>${e}</option>`).join("")}</select></label>
       ${extraBar}
       <label>Tìm<input id="a_q" value="${esc(f.aq||"")}" placeholder="tên hàng, PO, số HĐ"></label>
       <button class="b" id="a_xlsx">Tải Excel</button>
@@ -2024,7 +2024,7 @@ function renderAdmin(){
     <div class="tw"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
     <tbody>${S.profiles.map(p=>`<tr><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
       <td><select data-role="${p.id}" ${p.id===S.me.id?"disabled":""}><option value=""></option>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${p.role===k?"selected":""}>${v}</option>`).join("")}</select></td>
-      <td>${p.role==="ketoan"?`<select data-entity="${p.id}"><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${p.entity===e?"selected":""}>${e}</option>`).join("")}</select>`:""}</td>
+      <td>${p.role==="ketoan"?`<select data-entity="${p.id}" title="Kế toán chỉ xem được khách, NCC, đơn hàng của công ty được chọn. Cả 2: xem tất cả."><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${p.entity===e?"selected":""}>${e}</option>`).join("")}</select>`:""}</td>
       <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
       <td><button class="b" data-pw="${p.id}">Đổi mật khẩu</button></td></tr>`).join("")}</tbody></table></div>
   </div>
