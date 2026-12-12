@@ -1704,7 +1704,7 @@ function renderRevenue(){
     <div class="kpi"><div class="l">Doanh thu tháng ${f.rmonth.slice(5)} (ngày nhận)</div><div class="v">${num(monthSum)}</div></div>
     ${R?`<div class="kpi"><div class="l">Doanh số tháng ${f.rmonth.slice(5)} (đã xuất HĐ + không HĐ đã TT)</div><div class="v">${num(invMonth)}</div></div>`:""}
     <div class="kpi"><div class="l">DOANH SỐ SALE tháng ${f.rmonth.slice(5)}</div><div class="v">${num(netMonth)}</div></div>
-    <div class="kpi"><div class="l">Lãi gộp tạm tính tháng ${f.rmonth.slice(5)}</div><div class="v">${num(gp)}</div></div>
+    ${R?`<div class="kpi"><div class="l">Lãi gộp tạm tính tháng ${f.rmonth.slice(5)}</div><div class="v">${num(Math.round(gp))}</div></div>`:""}
   </div></div>
 
   <div class="card"><h3 style="margin-top:0">Doanh thu ngày, tháng ${f.rmonth.slice(5)}/${f.rmonth.slice(0,4)} <span class="muted" style="font-weight:400;font-size:13px">(theo ngày nhận đơn, không tính Hủy PO)</span></h3>
