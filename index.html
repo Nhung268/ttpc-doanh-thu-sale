@@ -77,7 +77,11 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const CUST_STATUS = ["Công nợ","Đã có PO","Đã thanh toán","Hủy PO"];
 const PAY_METHODS = ["Tiền mặt","CK công ty","CK cá nhân"];
 const SHIP_METHODS = ["CPN","Xe ôm","Xe tải","Đến lấy","Gửi xe"];
-const GOODS_STATUS = ["Chờ giao","Chờ test mẫu","Đã giao"];
+const GOODS_STATUS = ["Đang chờ hàng về","Chờ giao","Chờ test mẫu","Đã giao"];
+// SĐT Việt Nam: di động 10 số (03/05/07/08/09...), máy bàn 11 số (02...). Nhiều số cách nhau bằng / , ;
+const phoneErr = v => { if (!v) return ""; for (let p of String(v).split(/[\/,;]| - /)) { p = p.replace(/[\s.\-()]/g,"").replace(/^\+?84/,"0"); if (!p) continue;
+  if (!/^0\d+$/.test(p)) return `"${p}" không phải số điện thoại`;
+  if (p.startsWith("02") ? p.length!==11 : p.length!==10) return `SĐT "${p}" sai số chữ số (di động 10 số, máy bàn 02x 11 số)`; } return ""; };
 // Tình trạng thanh toán tự theo ngày thanh toán (kế toán nhập)
 const custPay = l => l.customer_status==="Hủy PO" ? "Hủy PO" : l.paid ? "Đã thanh toán" : "Chưa thanh toán";
 const suppPay = l => (l.supplier_paid_date || l.supplier_status==="Đã thanh toán") ? "Đã thanh toán" : "Chưa thanh toán";
@@ -264,13 +268,13 @@ async function loadDNotes(){
   return data;
 }
 async function renderDelivery(){
-  const f = S.filters; f.gst ??= "ready";
+  const f = S.filters; if (!f.gst || f.gst==="ready" || f.gst==="wait") f.gst = "all";
   if (!S._dnotes) { $("#main").innerHTML = `<div class="card muted">Đang tải…</div>`; S._dnotes = await loadDNotes(); }
   const sel = S._gsel = S._gsel || new Set();
   const q = (f.gq||"").toLowerCase();
-  const pend = S.lines.filter(l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id) && dnRemain(l)>0 &&
+  const pend = S.lines.filter(l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id) &&
+    (f.gst==="all" ? dnRemain(l)>0 : (l.goods_status||"")===f.gst) &&
     (!f.gsale || l.sale_id===f.gsale) && (!f.gcust || String(l.customer_id)===f.gcust) &&
-    (f.gst==="all" || (f.gst==="ready" ? dnReady(l) : !dnReady(l))) &&
     (!q || [l.item_name,l.item_code,l.po_number,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(q))))
     .sort((a,b)=>(custOf(a.customer_id)?.code||"").localeCompare(custOf(b.customer_id)?.code||"") || (a.order_date||"").localeCompare(b.order_date||""));
   const ids = new Set(pend.map(l=>l.id)); [...sel].forEach(id=>{ if(!ids.has(id)) sel.delete(id); });
@@ -280,13 +284,13 @@ async function renderDelivery(){
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="g_sale">${saleOptions(f.gsale)}</select></label>`:""}
       <label>Khách<select id="g_cust" data-search>${custOptions(f.gcust, viewAll()?f.gsale:S.me.id)}</select></label>
-      <label>Hàng<select id="g_st"><option value="ready" ${f.gst==="ready"?"selected":""}>Sẵn sàng giao (Kho TM / NCC đã về)</option><option value="wait" ${f.gst==="wait"?"selected":""}>Chờ hàng về</option><option value="all" ${f.gst==="all"?"selected":""}>Tất cả chưa giao</option></select></label>
+      <label>Tình trạng<select id="g_st"><option value="all">Tất cả chưa giao</option>${GOODS_STATUS.map(x=>`<option ${f.gst===x?"selected":""}>${x}</option>`).join("")}</select></label>
       <label>Tìm<input id="g_q" value="${esc(f.gq||"")}" placeholder="tên hàng, mã, PO, NCC"></label>
       ${canEdit()?`<button class="b p" id="g_make" ${sel.size?"":"disabled"}>Tạo biên bản giao hàng (${sel.size} dòng)</button>`:""}
     </div>
-    <p class="muted">Dòng chưa giao hết: ${pend.length}. Chọn các dòng của <b>cùng một khách</b> rồi bấm Tạo biên bản. Giao thiếu được: phần còn lại vẫn nằm ở đây cho lần sau.</p>
-    <div class="tw"><table><thead><tr><th><input type="checkbox" id="g_all"></th><th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Mã hàng</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL đặt</th><th class="n">Đã giao</th><th class="n">Còn lại</th><th>Số PO</th><th>NCC</th><th>Hàng về</th><th>Giao DK</th></tr></thead>
-    <tbody>${shown.map(l=>`<tr class="${sel.has(l.id)?"sel":""}"><td><input type="checkbox" data-g="${l.id}" ${sel.has(l.id)?"checked":""}></td><td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}<td>${esc(custOf(l.customer_id)?.code||"")}</td><td>${esc(l.item_code||"")}</td><td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.delivered_qty||"")}</td><td class="n"><b>${num(dnRemain(l))}</b></td><td>${esc(l.po_number||"")}</td><td>${esc(l.supplier_name||"")}</td><td>${dnReady(l)?`<span class="tag ok">${isKhoTM(l.supplier_name)?"Có sẵn":fmtD(l.supplier_received)}</span>`:`<span class="tag warn">Chờ về${l.supplier_eta?" "+fmtD(l.supplier_eta):""}</span>`}</td><td>${fmtD(l.delivery_planned)}</td></tr>`).join("") || `<tr><td colspan="14" class="muted">Không có dòng nào.</td></tr>`}</tbody></table></div>
+    <p class="muted">${f.gst==="all"?"Dòng chưa giao hết":"Dòng có tình trạng "+esc(f.gst)}: ${pend.length}. Chọn các dòng của <b>cùng một khách</b> rồi bấm Tạo biên bản. Giao thiếu được: phần còn lại vẫn nằm ở đây cho lần sau.</p>
+    <div class="tw"><table><thead><tr><th><input type="checkbox" id="g_all"></th><th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Mã hàng</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL đặt</th><th class="n">Đã giao</th><th class="n">Còn lại</th><th>Số PO</th><th>NCC</th><th>Tình trạng</th><th>Hàng về</th><th>Giao DK</th></tr></thead>
+    <tbody>${shown.map(l=>`<tr class="${sel.has(l.id)?"sel":""}"><td>${dnRemain(l)>0?`<input type="checkbox" data-g="${l.id}" ${sel.has(l.id)?"checked":""}>`:""}</td><td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}<td>${esc(custOf(l.customer_id)?.code||"")}</td><td>${esc(l.item_code||"")}</td><td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.delivered_qty||"")}</td><td class="n"><b>${num(dnRemain(l))}</b></td><td>${esc(l.po_number||"")}</td><td>${esc(l.supplier_name||"")}</td><td>${l.goods_status?`<span class="tag ${l.goods_status==="Đã giao"?"ok":l.goods_status==="Chờ giao"?"":"warn"}">${esc(l.goods_status)}</span>`:""}</td><td>${dnReady(l)?`<span class="tag ok">${isKhoTM(l.supplier_name)?"Có sẵn":fmtD(l.supplier_received)}</span>`:`<span class="tag warn">Chờ về${l.supplier_eta?" "+fmtD(l.supplier_eta):""}</span>`}</td><td>${fmtD(l.delivery_planned)}</td></tr>`).join("") || `<tr><td colspan="15" class="muted">Không có dòng nào.</td></tr>`}</tbody></table></div>
     ${pend.length>shown.length?`<p class="muted">Đang hiện ${shown.length}/${pend.length} dòng, lọc thêm để xem hết.</p>`:""}
   </div>
   <div class="card"><h3 style="margin-top:0">Biên bản giao hàng đã tạo</h3>
@@ -356,7 +360,7 @@ function editDN(id, init){
       for (const x of lines) {
         const l = S.lines.find(o=>o.id===x.line_id); if (!l) continue;
         const dq = n0(l.delivered_qty) + n0(x.qty);
-        const patch = { delivered_qty: dq, ...(dq >= n0(l.qty) ? { delivery_actual: d } : {}) };
+        const patch = { delivered_qty: dq, ...(dq >= n0(l.qty) ? { delivery_actual: d, goods_status: "Đã giao" } : {}) };
         const r = await sb.from("order_lines").update(patch).eq("id", l.id).select().single();
         if (r.error) toast("Lỗi cập nhật dòng: "+r.error.message); else Object.assign(l, r.data);
       }
@@ -373,7 +377,7 @@ async function deleteDN(id){
   for (const x of n.lines||[]) {
     const l = S.lines.find(o=>o.id===x.line_id); if (!l) continue;
     const dq = Math.max(0, n0(l.delivered_qty) - n0(x.qty));
-    const r = await sb.from("order_lines").update({ delivered_qty: dq || null, ...(dq < n0(l.qty) ? { delivery_actual:null } : {}) }).eq("id", l.id).select().single();
+    const r = await sb.from("order_lines").update({ delivered_qty: dq || null, ...(dq < n0(l.qty) ? { delivery_actual:null, ...(l.goods_status==="Đã giao" ? { goods_status:"Chờ giao" } : {}) } : {}) }).eq("id", l.id).select().single();
     if (!r.error) Object.assign(l, r.data);
   }
   const { error } = await sb.from("delivery_notes").delete().eq("id", id);
@@ -458,6 +462,7 @@ function filteredLines(){
     (!f.st || custPay(l)===f.st) &&
     (!f.inv || (f.inv==="yes" ? isInvoiced(l) : !isInvoiced(l))) &&
     (!f.ent || l.invoice_entity===f.ent) &&
+    (!f.gs || (f.gs==="none" ? !l.goods_status : l.goods_status===f.gs)) &&
     (!f.inp || (f.inp==="none" ? !(l.input_invoice||"").trim() : f.inp==="TTPC" ? (l.input_invoice||"").trim().toUpperCase().startsWith("TTPC") : (l.input_invoice||"").trim().toLowerCase()===f.inp.toLowerCase())) &&
     (!f.paid || (f.paid==="yes" ? l.paid : !l.paid)) &&
     (!f.nocost || (!unitCost(l) && l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id))) &&
@@ -477,6 +482,7 @@ function renderOrders(){
       <label>Đến ngày<input type="date" id="f_to" value="${f.to||""}"></label>
       <label>TT khách<select id="f_st"><option value="">Tất cả</option>${["Chưa thanh toán","Đã thanh toán","Hủy PO"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select></label>
       <label>Xuất HĐ<select id="f_inv"><option value="">Tất cả</option><option value="yes" ${f.inv==="yes"?"selected":""}>Đã xuất</option><option value="no" ${f.inv==="no"?"selected":""}>Chưa xuất</option></select></label>
+      <label>Tình trạng hàng<select id="f_gs"><option value="">Tất cả</option>${GOODS_STATUS.map(x=>`<option ${f.gs===x?"selected":""}>${x}</option>`).join("")}<option value="none" ${f.gs==="none"?"selected":""}>Chưa chọn</option></select></label>
       <label>Đầu vào HĐ<select id="f_inp"><option value="">Tất cả</option>${[["Có","Có"],["TTPC","TTPC (cả GC và C)"],["TTPC-GC","TTPC-GC"],["TTPC-C","TTPC-C"],["none","Chưa chọn"]].map(([v,t])=>`<option value="${v}" ${f.inp===v?"selected":""}>${t}</option>`).join("")}</select></label>
       <label>Bên xuất<select id="f_ent"><option value="">Tất cả</option>${ENTITIES.map(s=>`<option ${f.ent===s?"selected":""}>${s}</option>`).join("")}</select></label>
       <label>Tìm<input id="f_q" placeholder="tên hàng, PO, NCC..." value="${esc(f.q||"")}"></label>
@@ -503,7 +509,7 @@ function renderOrders(){
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${(st => `<span class="tag ${st==="Hủy PO"?"bad":st==="Đã thanh toán"?"ok":"warn"}">${st}</span>`)(custPay(l))}</td>
           <td>${esc(l.po_number)}</td><td>${esc(l.invoice_entity)}</td>
-          <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:l.no_invoice?`<span class="tag">Không lấy HĐ</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
+          <td>${isInvoiced(l)?`<span class="tag ok">Đã xuất ${fmtD(l.invoice_date)}</span>`:l.no_invoice?`<span class="tag">Không lấy HĐ</span>`:l.invoice_mode==="Nhờ xuất"?`<span class="tag">Nhờ xuất</span>`:`<span class="tag warn">${esc(l.invoice_status||"Chưa")}</span>`}</td>
           <td>${esc(l.supplier_name)}${l.kho_ask?` <span class="tag bad" title="${esc(l.kho_note||"")}">Kho hỏi</span>`:""}</td>
           <td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)||"Đã TT"}</span>`:""}</td>
           <td>${l.ck_month?`<span class="tag">T${l.ck_month.slice(5,7)}/${l.ck_month.slice(0,4)}</span>`:""}</td>
@@ -514,7 +520,7 @@ function renderOrders(){
   </div>`;
   const bind = (id,key) => { const el=$("#"+id); if(!el) return; el.onchange = () => { S.filters[key]=el.value; if(key==="sale") S.filters.cust=""; S.selected.clear(); renderOrders(); }; };
   $("#f_nocost").onchange = e => { S.filters.nocost = e.target.checked; S.selected.clear(); renderOrders(); };
-  bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_inp","inp");
+  bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_inp","inp"); bind("f_gs","gs");
   const q=$("#f_q"); q.oninput = () => { clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.q=q.value; renderOrders(); const n=$("#f_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },350); };
   $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); renderOrders(); });
   $("#selall").onchange = e => { rows.slice(0,1500).forEach(l => e.target.checked?S.selected.add(l.id):S.selected.delete(l.id)); renderOrders(); };
@@ -525,7 +531,7 @@ const LINE_FIELDS = [
   ["Giá nhập (1 đơn vị) * bắt buộc nhập ít nhất 1 ô", [["cost_vn","Hàng mua tại VN","num"],["cost_cn_ship","China - có vc","num"],["cost_cn_noship","China - chưa vc","num"]]],
   ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc","sel:"+SHIP_METHODS.join("|")],["goods_status","Tình trạng hàng hóa","sel:"+GOODS_STATUS.join("|")]]],
   ["Khách hàng thanh toán", [["_custpay","Tình trạng TT khách","calc"],["payment_method","Hình thức thanh toán","sel:"+PAY_METHODS.join("|")],["paid_date","Ngày khách TT (kế toán)","date"],["customer_status","Khách hủy đơn?","cancel"]]],
-  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["no_invoice","Khách không lấy HĐ (tiền mặt)","yn"],["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
+  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_mode","Hình thức","invmode"],["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
   ["Nhà cung cấp", [["supplier_name","Tên NCC","ncc"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_payment_method","Hình thức TT","sel:"+PAY_METHODS.join("|")],["_supppay","Tình trạng TT NCC","calc"],["supplier_paid_date","Ngày TT NCC (kế toán)","date"],["input_invoice","Đầu vào hóa đơn","sel:Có|TTPC-GC|TTPC-C"],["import_entity","Nhập chính ngạch cho","sel:"+ENTITIES.join("|")]]],
   ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
 ];
@@ -541,6 +547,7 @@ function editLine(id, after){
     if (t==="cancel") return `<label>${label}<select name="${k}"><option value="">Không</option><option value="Hủy PO" ${v==="Hủy PO"?"selected":""}>Hủy PO (không tính doanh thu)</option></select></label>`;
     if (t==="ncc") return `<label>${label}<input name="${k}" list="ncc_list" value="${esc(v??"")}" autocomplete="off"></label>`;
     if (t==="cust") return `<label>${label} *<select name="${k}" data-search>${custOptions(v, isAdmin()&&id?saleId:(isAdmin()?null:S.me.id), false)}</select></label>`;
+    if (t==="invmode") { const m = l.invoice_mode || (l.no_invoice ? "Không lấy HĐ" : ""); return `<label title="Lấy hóa đơn: để trống. Khách không lấy hóa đơn: chọn Không lấy HĐ. Nhờ xuất hóa đơn: chọn Nhờ xuất.">${label}<select name="${k}"><option value="">(để trống = lấy HĐ)</option>${["Không lấy HĐ","Nhờ xuất"].map(o=>`<option ${m===o?"selected":""}>${o}</option>`).join("")}</select><small class="muted" style="font-size:11.5px;line-height:1.3">Lấy HĐ: để trống · Không lấy HĐ: chọn Không lấy HĐ · Nhờ xuất: chọn Nhờ xuất</small></label>`; }
     if (t==="yn") return `<label>${label}<select name="${k}"><option value="false">Không (lấy HĐ)</option><option value="true" ${v?"selected":""}>Có, không lấy HĐ</option></select></label>`;
     if (t==="bool") return `<label>${label}<select name="${k}"><option value="false">Chưa</option><option value="true" ${v?"selected":""}>Đã thanh toán</option></select></label>`;
     if (t.startsWith("sel:")) { const opts = t.slice(4).split("|"); if (v && !opts.includes(v)) opts.push(v); return `<label>${label}<select name="${k}"><option value=""></option>${opts.map(o=>`<option ${v===o?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`; }
@@ -569,6 +576,7 @@ function editLine(id, after){
       if (k.startsWith("_") || (ACCT_ONLY.includes(k) && !canAcct())) return;
       let v = fd.get(k);
       if (t==="cancel") { o[k] = v==="Hủy PO" ? "Hủy PO" : (l.customer_status==="Hủy PO" ? null : (l.customer_status ?? null)); return; }
+      if (t==="invmode") { o.invoice_mode = v||null; o.no_invoice = v==="Không lấy HĐ"; return; }
       if (t==="num") v = parseMoney(v);
       else if (t==="bool"||t==="yn") v = v==="true";
       else if (t==="cust") v = v?Number(v):null;
@@ -622,7 +630,7 @@ function lineToRow(l){
     "Ngày nhận":fmtD(l.order_date), "Sale":userLabel(l.sale_id), "Khách":custOf(l.customer_id)?.code||"", "Tên hàng hóa":l.item_name, "Mã hàng":l.item_code||"", "Tên xuất HĐ":l.invoice_name||"",
     "Giá nhập VN":l.cost_vn, "China có vc":l.cost_cn_ship, "China chưa vc":l.cost_cn_noship, "ĐVT":l.unit, "Số lượng":l.qty, "Giá bán":l.price, "Thành tiền":l.amount,
     "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":custPay(l), "Hình thức TT":l.payment_method, "Số PO":l.po_number,
-    "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
+    "Hình thức HĐ":l.invoice_mode||(l.no_invoice?"Không lấy HĐ":""), "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "Phí ủy thác":l.cost_entrust, "Nhập chính ngạch cho":l.import_entity||"", "CP đầu vào":l.cost_input,
     "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
   };
@@ -663,7 +671,7 @@ function editCustomer(id, onSaved){
     ${isAdmin()?`<label>Sale phụ trách<select name="sale_id">${saleOptions(c.sale_id,false)}</select></label>`:""}
     <label style="grid-column:span 2">Địa chỉ *<input name="address" value="${esc(c.address||"")}"></label>
     <label>Người phụ trách *<input name="contact" value="${esc(c.contact||"")}"></label>
-    <label>SĐT *<input name="phone" value="${esc(c.phone||"")}"></label>
+    <label>SĐT *<input name="phone" value="${esc(c.phone||"")}" placeholder="Di động 10 số, máy bàn 11 số"></label>
     <label>Cách tính báo giá<select name="pricing_type">${Object.entries(PRICING).map(([k,v])=>`<option value="${k}" ${c.pricing_type===k?"selected":""}>${v}</option>`).join("")}</select></label>
     <label>% chiết khấu / tỉ lệ nhân<input name="pricing_percent" type="number" step="any" value="${c.pricing_percent??""}"></label>
     <label>Thanh toán<input name="payment_terms" value="${esc(c.payment_terms||"")}"></label>
@@ -680,6 +688,7 @@ function editCustomer(id, onSaved){
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
     const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
     if (miss.length) { $("#cerr").textContent="Cần nhập: "+miss.join(", ")+"."; return; }
+    if (phoneErr(o.phone)) { $("#cerr").textContent = phoneErr(o.phone)+"."; return; }
     const { data, error } = id ? await sb.from("customers").update(o).eq("id",id).select().single() : await sb.from("customers").insert(o).select().single();
     if (error) { $("#cerr").textContent = error.message.includes("duplicate")?"Mã khách này đã có.":error.message; return; }
     if (id) S.customers = S.customers.map(x=>x.id===id?data:x); else S.customers.push(data);
@@ -853,6 +862,7 @@ function importMaster(kind){
         if (!r.code && !r.name) return;
         const miss = M.fields.filter(f=>f[1].endsWith("*") && !r[f[0]]).map(f=>f[1].replace(" *",""));
         if (miss.length) { bad.push(`dòng ${o._row} thiếu ${miss.join(", ")}`); return; }
+        if (phoneErr(r.phone)) { bad.push(`dòng ${o._row}: ${phoneErr(r.phone)}`); return; }
         const key = r.code.toLowerCase(); if (have.has(key) || seen.has(key)) { dup.push(r.code); return; } seen.add(key);
         if (kind==="cust") { r.sale_id = isAdmin() ? (d.querySelector("#ti_sale")?.value || S.me.id) : S.me.id; r.pricing_type = "khong"; }
         ok.push(r);
@@ -893,6 +903,7 @@ function editSupplier(id){
     const fd = new FormData($("#sf")), o = {}; F.forEach(([k]) => o[k] = (fd.get(k)||"").trim() || null);
     const miss = F.filter(f=>f[1].endsWith("*") && !o[f[0]]).map(f=>f[1].replace(" *",""));
     if (miss.length) { $("#serr").textContent = "Cần nhập: "+miss.join(", ")+"."; return; }
+    if (phoneErr(o.phone)) { $("#serr").textContent = phoneErr(o.phone)+"."; return; }
     const { data, error } = id ? await sb.from("suppliers").update(o).eq("id",id).select().single() : await sb.from("suppliers").insert(o).select().single();
     if (error) { $("#serr").textContent = error.message.includes("duplicate") ? "Mã NCC này đã có." : error.message; return; }
     S.suppliers = id ? S.suppliers.map(x=>x.id===id?data:x) : S.suppliers.concat(data); S.suppliers.sort((a,b)=>a.code.localeCompare(b.code));
@@ -1507,7 +1518,7 @@ function renderAcct(){
   let rows, cols, actions = "", extraBar = "";
   const sel = S._asel = S._asel || new Set();
   const ck = l => `<td><input type="checkbox" data-sel="${l.id}" ${sel.has(l.id)?"checked":""}></td>`;
-  const common = l => `<td>${esc(custOf(l.customer_id)?.code||"")}</td><td>${esc(userLabel(l.sale_id))}</td>`;
+  const common = l => `<td>${esc(custOf(l.customer_id)?.code||"")}${l.invoice_mode==="Nhờ xuất"?` <span class="tag">Nhờ xuất</span>`:""}</td><td>${esc(userLabel(l.sale_id))}</td>`;
   if (f.atab==="cho") {
     rows = base.filter(l => !isInvoiced(l) && !l.no_invoice && (!f.adeliv || l.delivery_actual));
     extraBar = `<label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="a_deliv" ${f.adeliv?"checked":""}> Chỉ dòng đã giao</label>`;
@@ -1524,7 +1535,7 @@ function renderAcct(){
       <td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td><td class="n">${l.vat_rate??DEFAULT_VAT}</td><td class="n">${num(lineVat(l))}</td><td class="n"><b>${num(n0(l.amount)+lineVat(l))}</b></td><td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)}</span>`:""}</td></tr>`;
   } else if (f.atab==="noinv") {
     rows = base.filter(l => !isInvoiced(l) && l.no_invoice && (f.apaid==="yes" ? l.paid : !l.paid));
-    extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán (đã tính doanh số)</option></select></label>`;
+    extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>`;
     actions = canAcct() ? (f.apaid==="yes" ? `<button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách đã thanh toán (${sel.size})</button> <button class="b" id="a_backinv" ${sel.size?"":"disabled"}>Chuyển về Chờ xuất HĐ (${sel.size})</button>`) : "";
     cols = `<th></th><th>Ngày nhận</th><th>Ngày giao</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Đơn giá</th><th class="n">Thành tiền</th><th>Hình thức TT</th><th>Ngày khách TT</th>`;
     rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${fmtD(l.delivery_actual)}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n"><b>${num(l.amount)}</b></td><td>${esc(l.payment_method||"")}</td><td>${l.paid?`<span class="tag ok">${fmtD(l.paid_date)}</span>`:""}</td></tr>`;
@@ -1544,7 +1555,7 @@ function renderAcct(){
   } else if (f.atab==="tracc") {
     const nccs = [...new Set(base.map(l=>l.supplier_name).filter(n=>n && !/^kho\s*tm$/i.test(n.trim())))].sort((a,b)=>a.localeCompare(b));
     rows = base.filter(l => l.supplier_name && !/^kho\s*tm$/i.test(l.supplier_name.trim()) && (f.anpaid==="yes" ? suppPay(l)==="Đã thanh toán" : suppPay(l)!=="Đã thanh toán") && (!f.ancc || l.supplier_name===f.ancc));
-    extraBar = `<label>Trạng thái<select id="a_npaid"><option value="">Còn nợ NCC (chưa trả)</option><option value="yes" ${f.anpaid==="yes"?"selected":""}>Đã trả NCC</option></select></label>
+    extraBar = `<label>Trạng thái<select id="a_npaid"><option value="">Chưa thanh toán</option><option value="yes" ${f.anpaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>
       <label>NCC<select id="a_ncc"><option value="">Tất cả</option>${nccs.map(n=>`<option ${f.ancc===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`;
     { const by = {}; rows.forEach(l => by[l.supplier_name] = (by[l.supplier_name]||0) + Math.round(unitCost(l)*n0(l.qty))); const top = Object.entries(by).sort((a,b)=>b[1]-a[1]);
       extraBar += `<span class="muted" style="flex-basis:100%">${f.anpaid==="yes"?"Đã trả":"Còn nợ"} theo NCC: ${top.slice(0,12).map(([n,v])=>`<b>${esc(n)}</b> ${num(v)}`).join(" · ")}${top.length>12?" …":""}</span>`; }
@@ -1650,8 +1661,8 @@ function renderAcct(){
     $("#py_ok").onclick = async () => { $("#py_ok").disabled=true; await apply({ paid:true, paid_date:$("#py_date").value||today(), ...($("#py_m")?{payment_method:$("#py_m").value.trim()||null}:{}) }, "Đã ghi nhận thanh toán {n} dòng"); dlg.close(); };
   });
   $("#a_unpay") && ($("#a_unpay").onclick = () => apply({ paid:false, paid_date:null }, "Đã bỏ đánh dấu {n} dòng"));
-  $("#a_noinv") && ($("#a_noinv").onclick = () => { if (confirm(`Đánh dấu ${sel.size} dòng là khách không lấy hóa đơn? Các dòng sẽ chuyển sang mục "Không lấy HĐ" và chỉ tính doanh số khi khách đã thanh toán.`)) apply({ no_invoice:true }, "Đã chuyển {n} dòng sang Không lấy HĐ"); });
-  $("#a_backinv") && ($("#a_backinv").onclick = () => apply({ no_invoice:false }, "Đã chuyển {n} dòng về Chờ xuất HĐ"));
+  $("#a_noinv") && ($("#a_noinv").onclick = () => { if (confirm(`Đánh dấu ${sel.size} dòng là khách không lấy hóa đơn? Các dòng sẽ chuyển sang mục "Không lấy HĐ" và chỉ tính doanh số khi khách đã thanh toán.`)) apply({ no_invoice:true, invoice_mode:"Không lấy HĐ" }, "Đã chuyển {n} dòng sang Không lấy HĐ"); });
+  $("#a_backinv") && ($("#a_backinv").onclick = () => apply({ no_invoice:false, invoice_mode:null }, "Đã chuyển {n} dòng về Chờ xuất HĐ"));
 }
 
 // ===== Doanh thu =====
@@ -1939,7 +1950,10 @@ function ckSuggest(l){
 function renderCK(){
   const f=S.filters; f.kmonth ??= thisMonth();
   const saleId = viewAll() ? f.ksale : S.me.id;
-  const pending = S.lines.filter(l=>l.paid && !l.ck_month && (!saleId||l.sale_id===saleId) && (!f.kcust||String(l.customer_id)===f.kcust) && l.customer_status!=="Hủy PO");
+  const ckBase = l => !l.ck_month && (!saleId||l.sale_id===saleId) && (!f.kcust||String(l.customer_id)===f.kcust) && l.customer_status!=="Hủy PO";
+  // Chỉ tính khi kế toán đã nhập ngày khách thanh toán
+  const pending = S.lines.filter(l=>l.paid && l.paid_date && ckBase(l));
+  const noDate = S.lines.filter(l=>l.paid && !l.paid_date && ckBase(l)).length;
   const done = S.lines.filter(l=>l.ck_month && ym(l.ck_month)===f.kmonth && (!saleId||l.sale_id===saleId) && (!f.kcust||String(l.customer_id)===f.kcust));
   S._ck = { pending, done, vals: S._ck?.vals || {} };
   const vals = S._ck.vals;
@@ -1948,7 +1962,8 @@ function renderCK(){
   const c = custOf(Number(f.kcust));
   $("#main").innerHTML = `
   <div class="card">
-    <p class="muted" style="margin-top:0">Chỉ tính trên hàng <b>khách đã thanh toán</b> và chưa trả chiết khấu. Gợi ý = % khách + gửi giá đã nhập ở dòng hàng, nếu trống thì lấy % chiết khấu của khách × thành tiền. Sửa được từng dòng trước khi chốt.</p>
+    ${noDate?`<p class="tag warn" style="display:block;padding:6px 10px;border-radius:8px">${noDate} dòng ghi "đã thanh toán" từ dữ liệu cũ nhưng chưa có ngày khách thanh toán nên chưa hiện ở đây. Kế toán nhập ngày thanh toán thì dòng sẽ hiện.</p>`:""}
+    <p class="muted" style="margin-top:0">Chỉ tính trên hàng <b>khách đã thanh toán</b> (đã có ngày thanh toán do kế toán nhập) và chưa trả chiết khấu. Gợi ý = % khách + gửi giá đã nhập ở dòng hàng, nếu trống thì lấy % chiết khấu của khách × thành tiền. Sửa được từng dòng trước khi chốt.</p>
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="k_sale">${saleOptions(f.ksale)}</select></label>`:""}
       <label>Khách<select id="k_cust" data-search>${custOptions(f.kcust, saleId)}</select></label>
