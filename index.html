@@ -145,6 +145,8 @@ function enhanceDate(el){
 // Ô chọn khách: gõ tên/mã để tìm (datalist), select gốc ẩn vẫn giữ giá trị
 let _sxN = 0;
 const SDESC = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+// Enter trong ô nhập của hộp thoại không được tự đóng hộp thoại (mất dữ liệu đang nhập)
+document.addEventListener("keydown", e => { if (e.key==="Enter" && e.target.tagName==="INPUT" && e.target.closest('form[method="dialog"]')) e.preventDefault(); }, true);
 function enhanceSelect(sel){
   sel.dataset.sx = "1";
   const inp = document.createElement("input"), dl = document.createElement("datalist");
@@ -531,7 +533,7 @@ const LINE_FIELDS = [
   ["Giá nhập (1 đơn vị) * bắt buộc nhập ít nhất 1 ô", [["cost_vn","Hàng mua tại VN","num"],["cost_cn_ship","China - có vc","num"],["cost_cn_noship","China - chưa vc","num"]]],
   ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc","sel:"+SHIP_METHODS.join("|")],["goods_status","Tình trạng hàng hóa","sel:"+GOODS_STATUS.join("|")]]],
   ["Khách hàng thanh toán", [["_custpay","Tình trạng TT khách","calc"],["payment_method","Hình thức thanh toán","sel:"+PAY_METHODS.join("|")],["paid_date","Ngày khách TT (kế toán)","date"],["customer_status","Khách hủy đơn?","cancel"]]],
-  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_mode","Hình thức","invmode"],["invoice_entity","Bên xuất","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
+  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_mode","Hình thức","invmode"],["invoice_entity","Bên xuất *","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
   ["Nhà cung cấp", [["supplier_name","Tên NCC","ncc"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_payment_method","Hình thức TT","sel:"+PAY_METHODS.join("|")],["_supppay","Tình trạng TT NCC","calc"],["supplier_paid_date","Ngày TT NCC (kế toán)","date"],["input_invoice","Đầu vào hóa đơn","sel:Có|TTPC-GC|TTPC-C"],["import_entity","Nhập chính ngạch cho","sel:"+ENTITIES.join("|")]]],
   ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
 ];
@@ -589,6 +591,7 @@ function editLine(id, after){
   const save = async (again) => {
     const o = collect();
     if (!o.order_date || !o.item_name || !o.customer_id) { $("#lerr").textContent="Cần nhập ngày nhận, khách hàng và tên hàng."; return; }
+    if (o.customer_status!=="Hủy PO" && o.invoice_mode!=="Không lấy HĐ" && !isStockCust(o.customer_id) && !("invoice_entity" in o ? o.invoice_entity : l.invoice_entity)) { $("#lerr").textContent="Cần chọn Bên xuất (công ty xuất VAT). Chỉ dòng khách Không lấy HĐ mới được để trống."; const e=$('#lf select[name=invoice_entity]'); if (e) { e.focus(); e.style.borderColor="var(--bad)"; } return; }
     if (o.customer_status!=="Hủy PO" && !n0(o.cost_vn) && !n0(o.cost_cn_ship) && !n0(o.cost_cn_noship)) { $("#lerr").textContent="Cần nhập giá nhập (hàng mua tại VN hoặc China). Hàng Kho TM lấy giá theo Sapo."; return; }
     if (!id) o.sale_id = isAdmin() ? (custOf(o.customer_id)?.sale_id || S.me.id) : S.me.id;
     const q = id ? sb.from("order_lines").update(o).eq("id",id).select().single() : sb.from("order_lines").insert(o).select().single();
