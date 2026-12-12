@@ -1673,10 +1673,10 @@ function renderRevenue(){
   const monthNet = (m,sid) => monthTotal(m,sid,null,dsNet);
   const yearNet = sid => inv.filter(l=>!sid||l.sale_id===sid).reduce((a,l)=>a+dsNet(l),0);
   // Theo khách x 12 tháng (đã xuất HĐ)
-  const custIds = [...new Set(inv.map(l=>l.customer_id))];
+  const custIds = [...new Set(inv.map(l=>l.customer_id))].filter(cid=>!f.rcust || String(cid)===f.rcust);
   const R = seeBuy(); // chỉ admin/sếp/GĐ thấy doanh số gốc; người khác chỉ thấy DOANH SỐ SALE
   const custRows = custIds.map(cid => ({ cid, vals: months.map(m=>inv.filter(l=>l.customer_id===cid && ym(dsDate(l))===m).reduce((a,l)=>a+n0(l.amount),0)), nets: months.map(m=>Math.round(inv.filter(l=>l.customer_id===cid && ym(dsDate(l))===m).reduce((a,l)=>a+dsNet(l),0))), net: inv.filter(l=>l.customer_id===cid).reduce((a,l)=>a+dsNet(l),0) }))
-    .map(r=>({...r, total:r.vals.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.total-a.total);
+    .map(r=>({...r, total:r.vals.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.net-a.net);
   const monthSum = inMonth.reduce((a,l)=>a+n0(l.amount),0);
   const invMonth = monthTotal(f.rmonth), netMonth = monthNet(f.rmonth);
   const gp = inv.filter(l=>ym(dsDate(l))===f.rmonth).reduce((a,l)=>a+grossProfit(l),0);
@@ -1707,20 +1707,23 @@ function renderRevenue(){
   <tbody>${months.map(m=>`<tr><td>T${m.slice(5)}</td>${sales.map(s=>`${R?`<td class="n">${num(monthTotal(m,s.id))}</td>`:""}<td class="n">${num(Math.round(monthNet(m,s.id)))}</td>`).join("")}${R?`<td class="n">${num(monthTotal(m,null,"TTPC"))}</td><td class="n">${num(monthTotal(m,null,"TT vina"))}</td><td class="n">${num(monthTotal(m,null,"noinv"))}</td><td class="n"><b>${num(monthTotal(m))}</b></td>`:""}${R||sales.length>1?`<td class="n"><b>${num(Math.round(monthNet(m)))}</b></td>`:""}</tr>`).join("")}</tbody>
   <tfoot><tr><td>Cả năm</td>${sales.map(s=>`${R?`<td class="n">${num(inv.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`:""}<td class="n">${num(Math.round(yearNet(s.id)))}</td>`).join("")}${R?`<td class="n">${num(inv.filter(l=>dsKind(l)==="TTPC").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>dsKind(l)==="TT vina").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>dsKind(l)==="noinv").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.reduce((a,l)=>a+n0(l.amount),0))}</td>`:""}${R||sales.length>1?`<td class="n">${num(Math.round(yearNet()))}</td>`:""}</tr></tfoot></table></div></div>
 
-  <div class="card"><h3 style="margin-top:0">${R?"Doanh số":"DOANH SỐ SALE"} theo khách năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(đã xuất HĐ)</span></h3>
-  <div class="tw"><table><thead><tr><th>Khách</th>${viewAll()?"<th>Sale</th>":""}${months.map(m=>`<th class="n">T${m.slice(5)}</th>`).join("")}${R?`<th class="n">Tổng</th>`:""}<th class="n">${R?"":"Tổng "}DOANH SỐ SALE</th></tr></thead>
-  <tbody>${custRows.map(r=>`<tr><td>${esc(custOf(r.cid)?.code)}</td>${viewAll()?`<td>${esc(userLabel(custOf(r.cid)?.sale_id))}</td>`:""}${(R?r.vals:r.nets).map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}${R?`<td class="n"><b>${num(r.total)}</b></td>`:""}<td class="n"><b>${num(Math.round(r.net))}</b></td></tr>`).join("")}</tbody></table></div></div>`;
+  <div class="card"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">DOANH SỐ SALE theo khách năm ${f.ryear}</h3>
+    <label>Khách<select id="r_cust" data-search>${custOptions(f.rcust, viewAll()?f.rsale:S.me.id)}</select></label></div>
+  <div class="tw"><table><thead><tr><th>Khách</th>${viewAll()?"<th>Sale</th>":""}${months.map(m=>`<th class="n">T${m.slice(5)}</th>`).join("")}<th class="n">Cả năm</th></tr></thead>
+  <tbody>${custRows.map(r=>`<tr><td>${esc(custOf(r.cid)?.code)}</td>${viewAll()?`<td>${esc(userLabel(custOf(r.cid)?.sale_id))}</td>`:""}${r.nets.map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(Math.round(r.net))}</b></td></tr>`).join("") || `<tr><td colspan="15" class="muted">Chưa có doanh số</td></tr>`}</tbody>
+  ${custRows.length>1?`<tfoot><tr><td>Tổng</td>${viewAll()?"<td></td>":""}${months.map((m,i)=>{ const v=custRows.reduce((a,r)=>a+r.nets[i],0); return `<td class="n">${v?num(v):""}</td>`; }).join("")}<td class="n">${num(Math.round(custRows.reduce((a,r)=>a+r.net,0)))}</td></tr></tfoot>`:""}</table></div></div>`;
   if ($("#r_sale")) $("#r_sale").onchange = e => { f.rsale=e.target.value; renderRevenue(); };
   $("#r_month").onchange = e => { f.rmonth=e.target.value||thisMonth(); renderRevenue(); };
   $("#r_year").onchange = e => { f.ryear=e.target.value; renderRevenue(); };
+  $("#r_cust").onchange = e => { f.rcust=e.target.value; renderRevenue(); };
   S._rev = { sales, days, dayTotal, months, monthTotal, monthNet, custRows };
 }
 function exportRevenue(){
   const { sales, days, dayTotal, months, monthTotal, monthNet, custRows } = S._rev, f=S.filters;
   const daily = days.map(d=>{ const r={"Ngày":fmtD(d)}; sales.forEach(s=>r[s.full_name]=dayTotal(d,s.id)); r["Tổng"]=dayTotal(d); return r; });
   const monthly = months.map(m=>{ const r={"Tháng":"T"+m.slice(5)}; const R=seeBuy(); sales.forEach(s=>{ if (R) r[s.full_name]=monthTotal(m,s.id); r[s.full_name+" - DOANH SỐ SALE"]=Math.round(monthNet(m,s.id)); }); if (R) { r.TTPC=monthTotal(m,null,"TTPC"); r["TT vina"]=monthTotal(m,null,"TT vina"); r["Không HĐ"]=monthTotal(m,null,"noinv"); r["Tổng"]=monthTotal(m); } r["DOANH SỐ SALE"]=Math.round(monthNet(m)); return r; });
-  const byCust = custRows.map(x=>{ const r={"Khách":custOf(x.cid)?.code, "Sale":userLabel(custOf(x.cid)?.sale_id)}; const R=seeBuy(); months.forEach((m,i)=>r["T"+m.slice(5)]=R?x.vals[i]:x.nets[i]); if (R) r["Tổng"]=x.total; r["DOANH SỐ SALE"]=Math.round(x.net); return r; });
-  downloadXlsx([["Doanh thu ngày "+f.rmonth, daily],["Doanh số tháng "+f.ryear, monthly],["Theo khách "+f.ryear, byCust]], `bao-cao-doanh-thu-${f.rmonth}.xlsx`);
+  const byCust = custRows.map(x=>{ const r={"Khách":custOf(x.cid)?.code, "Sale":userLabel(custOf(x.cid)?.sale_id)}; months.forEach((m,i)=>r["T"+m.slice(5)]=x.nets[i]); r["Cả năm"]=Math.round(x.net); return r; });
+  downloadXlsx([["Doanh thu ngày "+f.rmonth, daily],["Doanh số tháng "+f.ryear, monthly],["DOANH SỐ SALE theo khách "+f.ryear, byCust]], `bao-cao-doanh-thu-${f.rmonth}.xlsx`);
 }
 
 // ===== Báo cáo (admin + cấp quản lý) =====
@@ -1764,6 +1767,8 @@ async function renderReport(){
   // Top khách
   const custMap = {}; yl.forEach(l=>{ const c=custMap[l.customer_id] ??= {cid:l.customer_id, rev:0, gp:0, n:0}; c.rev+=n0(l.amount); c.gp+=grossProfit(l); c.n++; });
   const topCust = Object.values(custMap).sort((a,b)=>b.rev-a.rev).slice(0,10).map(c=>({...c, py:rev(live.filter(l=>l.customer_id===c.cid && (l.order_date||"").startsWith(PY)))}));
+  // Doanh số theo khách (theo xuất HĐ)
+  const dsCust = [...new Set(dsl.map(l=>l.customer_id))].map(cid=>{ const ls=dsl.filter(l=>l.customer_id===cid); const vals=months.map(m=>rev(ls.filter(l=>dsDate(l).slice(5,7)===m))); return { cid, vals, total:vals.reduce((a,b)=>a+b,0), net:Math.round(ls.reduce((a,l)=>a+dsNet(l),0)) }; }).sort((a,b)=>b.total-a.total);
   // Top hàng
   const itMap = {}; yl.forEach(l=>{ const k=normItem(l.item_name); if(!k) return; const it=itMap[k] ??= {name:l.item_name, rev:0, qty:0, gp:0, cust:new Set()}; it.rev+=n0(l.amount); it.qty+=n0(l.qty); it.gp+=grossProfit(l); it.cust.add(l.customer_id); });
   const topItem = Object.values(itMap).sort((a,b)=>b.rev-a.rev).slice(0,10);
@@ -1842,6 +1847,11 @@ async function renderReport(){
   <div class="tw" style="max-height:460px"><table><thead><tr><th>Nhà cung cấp</th><th class="n">Số dòng</th><th class="n">Tiền mua</th><th class="n">Doanh thu</th><th class="n">Lãi gộp</th><th class="n">LN %</th><th class="n">Tỉ trọng lãi</th></tr></thead>
   <tbody>${nccRows.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${x.n}</td><td class="n">${num(Math.round(x.buy))}</td><td class="n">${num(x.rev)}</td><td class="n" ${x.gp<0?'style="color:var(--bad)"':""}>${num(Math.round(x.gp))}</td><td class="n">${x.rev?pct(x.gp/x.rev):""}</td><td class="n">${gp?pct(x.gp/nccRows.reduce((a,y)=>a+y.gp,0)):""}</td></tr>`).join("") || `<tr><td class="muted">Chưa có dữ liệu</td></tr>`}</tbody></table></div></div>`:""}
 
+  <div class="card"><h3 style="margin-top:0">Doanh số theo khách năm ${Y} <span class="muted" style="font-weight:400;font-size:13px">(theo xuất HĐ, tháng xuất; hàng không lấy HĐ tính theo tháng thanh toán)</span></h3>
+  <div class="tw" style="max-height:520px"><table><thead><tr><th>Khách</th><th>Sale</th>${months.map(m=>`<th class="n">T${+m}</th>`).join("")}<th class="n">Tổng</th><th class="n">DOANH SỐ SALE</th></tr></thead>
+  <tbody>${dsCust.map(r=>`<tr><td>${esc(custOf(r.cid)?.code)}</td><td>${esc(userLabel(custOf(r.cid)?.sale_id))}</td>${r.vals.map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(r.total)}</b></td><td class="n">${num(r.net)}</td></tr>`).join("") || `<tr><td colspan="16" class="muted">Chưa có dữ liệu</td></tr>`}</tbody>
+  <tfoot><tr><td>Tổng</td><td></td>${months.map((m,i)=>`<td class="n">${num(dsCust.reduce((a,r)=>a+r.vals[i],0))}</td>`).join("")}<td class="n">${num(dsCust.reduce((a,r)=>a+r.total,0))}</td><td class="n">${num(dsCust.reduce((a,r)=>a+r.net,0))}</td></tr></tfoot></table></div></div>
+
   <div class="card"><h3 style="margin-top:0">Công nợ khách phải thu theo tuổi nợ <span class="muted" style="font-weight:400;font-size:13px">(đã xuất HĐ, chưa thanh toán, gồm VAT, tính từ ngày xuất HĐ đến hôm nay)</span></h3>
   <div class="tw"><table><thead><tr><th>Sale</th>${BK.map(b=>`<th class="n">${b}</th>`).join("")}<th class="n">Tổng</th></tr></thead>
   <tbody>${aging.filter(a=>a.t).map(a=>`<tr><td>${esc(a.g.name)}</td>${a.r.map((v,i)=>`<td class="n" ${i===3&&v?'style="color:var(--bad);font-weight:600"':""}>${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(a.t)}</b></td></tr>`).join("") || `<tr><td colspan="6" class="muted">Không có công nợ</td></tr>`}</tbody>
@@ -1867,7 +1877,8 @@ async function renderReport(){
     const s5 = aging.map(a=>{ const r={"Sale":a.g.name}; BK.forEach((b,i)=>r[b]=a.r[i]); r["Tổng"]=a.t; return r; });
     const s6 = tRows.map(r=>{ const o={"Sale":r.g.name}; months.forEach((m,i)=>{ o["T"+(+m)+" chỉ tiêu"]=r.t[i]; o["T"+(+m)+" đạt"]=r.a[i]; o["T"+(+m)+" %"]=r.t[i]?Math.round(r.a[i]/r.t[i]*1000)/10:null; }); return o; });
     const s7 = buy ? nccRows.map(x=>({"Nhà cung cấp":x.name,"Số dòng":x.n,"Tiền mua":Math.round(x.buy),"Doanh thu":x.rev,"Lãi gộp":Math.round(x.gp),"LN %":x.rev?Math.round(x.gp/x.rev*1000)/10:null})) : null;
-    downloadXlsx([["Doanh thu tháng "+Y,s1],["Chỉ tiêu",s6],["Hiệu quả sale",s2],["Top khách",s3],["Top hàng",s4],...(s7?[["Lãi theo NCC",s7]]:[]),["Công nợ tuổi nợ",s5]], `bao-cao-${Y}${f.bent?"-"+(f.bent==="noinv"?"khong-hd":slugUser(f.bent)):""}.xlsx`);
+    const s8 = dsCust.map(r=>{ const o={"Khách":custOf(r.cid)?.code,"Sale":userLabel(custOf(r.cid)?.sale_id)}; months.forEach((m,i)=>o["T"+(+m)]=r.vals[i]); o["Tổng"]=r.total; o["DOANH SỐ SALE"]=r.net; return o; });
+    downloadXlsx([["Doanh thu tháng "+Y,s1],["Doanh số theo khách",s8],["Chỉ tiêu",s6],["Hiệu quả sale",s2],["Top khách",s3],["Top hàng",s4],...(s7?[["Lãi theo NCC",s7]]:[]),["Công nợ tuổi nợ",s5]], `bao-cao-${Y}${f.bent?"-"+(f.bent==="noinv"?"khong-hd":slugUser(f.bent)):""}.xlsx`);
   };
 }
 function editTargets(Y, groups){
